@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { GeminiServiceError } from "@/lib/gemini-triage";
+import {
+  checkRateLimit,
+  getClientIdentifier,
+  type RateLimitConfig,
+} from "@/lib/rate-limit";
 
 export class RequestBodyError extends Error {
   readonly statusCode: number;
@@ -14,10 +19,15 @@ export class RequestBodyError extends Error {
 }
 
 /**
- * Verifies that browser-originated POST requests match the server's Host header.
- * Requests without an Origin header (CLI, server calls, unit tests) are allowed.
+ * Verifies that browser-originated POST requests match the server's Host header
+ * and rejects cross-site Sec-Fetch-Site headers when present.
  */
 export function assertSameOriginIfPresent(request: Request): void {
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "same-site" && fetchSite !== "none") {
+    throw new RequestBodyError("Cross-site request rejected.", 403, "FORBIDDEN_ORIGIN");
+  }
+
   const originHeader = request.headers.get("origin");
   if (!originHeader) return;
 
@@ -52,6 +62,75 @@ export function sanitizeFilename(name: string): string {
     .replace(/\.{2,}/g, ".")
     .trim();
   return (cleaned || "attachment").slice(0, 120);
+}
+
+/**
+ * Strips invisible control characters and directional override characters from user text inputs
+ * while preserving Devanagari, punctuation, newlines, and tabs.
+ */
+export function sanitizeUserText(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, "")
+    .trim();
+}
+
+/**
+ * Verifies leading file magic bytes decoded from Base64 match the declared image/audio MIME type.
+ * Prevents spoofed MIME headers (e.g., HTML/script/executable payloads disguised as image/png).
+ */
+export function verifyMediaMagicBytes(mimeType: string, base64Data: string): boolean {
+  const cleanMime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const compactB64 = base64Data.replace(/[\r\n\s]/g, "").slice(0, 64);
+  if (compactB64.length < 8) return false;
+
+  let bytes: Uint8Array;
+  try {
+    bytes = Buffer.from(compactB64, "base64");
+  } catch {
+    return false;
+  }
+
+  if (bytes.length < 4) return false;
+
+  const startsWith = (...sig: number[]) => sig.every((b, idx) => bytes[idx] === b);
+  const asciiAt = (offset: number, text: string) =>
+    text.split("").every((ch, idx) => bytes[offset + idx] === ch.charCodeAt(0));
+
+  switch (cleanMime) {
+    case "image/jpeg":
+    case "image/jpg":
+      return startsWith(0xff, 0xd8, 0xff);
+    case "image/png":
+      return startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    case "image/gif":
+      return asciiAt(0, "GIF87a") || asciiAt(0, "GIF89a");
+    case "image/webp":
+      return bytes.length >= 12 && asciiAt(0, "RIFF") && asciiAt(8, "WEBP");
+    case "audio/wav":
+    case "audio/x-wav":
+      return bytes.length >= 12 && asciiAt(0, "RIFF") && asciiAt(8, "WAVE");
+    case "audio/ogg":
+    case "audio/opus":
+      return asciiAt(0, "OggS");
+    case "audio/webm":
+      return startsWith(0x1a, 0x45, 0xdf, 0xa3);
+    case "audio/mp3":
+    case "audio/mpeg":
+      return (
+        asciiAt(0, "ID3") ||
+        (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)
+      );
+    case "audio/mp4":
+    case "audio/m4a":
+      return bytes.length >= 8 && asciiAt(4, "ftyp");
+    case "audio/aac":
+      return (
+        (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xf6) === 0xf0) ||
+        asciiAt(0, "ADIF")
+      );
+    default:
+      return false;
+  }
 }
 
 /**
@@ -93,6 +172,39 @@ export async function parseBoundedJson(
   } catch {
     throw new RequestBodyError("Invalid JSON request body.", 400, "INVALID_JSON");
   }
+}
+
+/**
+ * Applies unified origin verification and sliding-window rate limiting to POST API endpoints.
+ * Returns a NextResponse on rejection, or null when the request may proceed.
+ */
+export function guardPostRequest(
+  request: Request,
+  bucketPrefix: string,
+  rateLimit: RateLimitConfig,
+): NextResponse | null {
+  try {
+    assertSameOriginIfPresent(request);
+  } catch (error) {
+    return handleRouteError(error, "Forbidden request origin.");
+  }
+
+  const clientId = getClientIdentifier(request);
+  const limitCheck = checkRateLimit(`${bucketPrefix}:${clientId}`, rateLimit);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: "Too many requests. Please wait a moment before retrying.",
+        code: "RATE_LIMITED",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limitCheck.retryAfterSeconds) },
+      },
+    );
+  }
+
+  return null;
 }
 
 /**

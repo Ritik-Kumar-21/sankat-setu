@@ -7,6 +7,10 @@ import {
   resolveGeminiModel,
 } from "@/lib/gemini-triage";
 
+const VALID_JPEG_B64 = "/9j/4AAQSkZJRgAB";
+const VALID_PNG_B64 = "iVBORw0KGgoAAAAN";
+const VALID_WEBM_B64 = "GkXfo59ChoEBQveB";
+
 describe("AnalyzeRequestSchema", () => {
   it("rejects completely empty requests with neither text nor attachments", () => {
     const result = AnalyzeRequestSchema.safeParse({
@@ -20,8 +24,16 @@ describe("AnalyzeRequestSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("rejects unsupported MIME types", () => {
+  it("rejects oversized text input above 12,000 chars", () => {
     const result = AnalyzeRequestSchema.safeParse({
+      text: "a".repeat(12001),
+      attachments: [],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects unsupported MIME types and spoofed magic bytes", () => {
+    const unsupportedMime = AnalyzeRequestSchema.safeParse({
       text: "Help needed",
       attachments: [
         {
@@ -29,13 +41,27 @@ describe("AnalyzeRequestSchema", () => {
           name: "payload.exe",
           modality: "image",
           mimeType: "application/x-msdownload",
-          base64Data: "AAAA12345678",
+          base64Data: VALID_PNG_B64,
           sizeBytes: 512,
         },
       ],
     });
+    expect(unsupportedMime.success).toBe(false);
 
-    expect(result.success).toBe(false);
+    const spoofedPng = AnalyzeRequestSchema.safeParse({
+      text: "Help needed",
+      attachments: [
+        {
+          id: "att-2",
+          name: "evil.png",
+          modality: "image",
+          mimeType: "image/png",
+          base64Data: Buffer.from("MZ_FAKE_EXECUTABLE_HEADER").toString("base64"),
+          sizeBytes: 512,
+        },
+      ],
+    });
+    expect(spoofedPng.success).toBe(false);
   });
 
   it("accepts Hindi Devanagari text with audio/webm;codecs=opus and image/jpeg", () => {
@@ -49,7 +75,7 @@ describe("AnalyzeRequestSchema", () => {
           name: "street.jpg",
           modality: "image",
           mimeType: "image/jpeg",
-          base64Data: "ZmFrZWltYWdlZGF0YQ==",
+          base64Data: VALID_JPEG_B64,
           sizeBytes: 1200,
         },
         {
@@ -57,7 +83,7 @@ describe("AnalyzeRequestSchema", () => {
           name: "voice.webm",
           modality: "audio",
           mimeType: "audio/webm;codecs=opus",
-          base64Data: "ZmFrZWF1ZGlvZGF0YQ==",
+          base64Data: VALID_WEBM_B64,
           sizeBytes: 2400,
         },
       ],
@@ -80,7 +106,7 @@ describe("buildMultimodalParts", () => {
           name: "flood.png",
           modality: "image",
           mimeType: "image/png",
-          base64Data: "aW1hZ2U=",
+          base64Data: VALID_PNG_B64,
           sizeBytes: 100,
         },
         {
@@ -88,7 +114,7 @@ describe("buildMultimodalParts", () => {
           name: "memo.webm",
           modality: "audio",
           mimeType: "audio/webm;codecs=opus",
-          base64Data: "YXVkaW8=",
+          base64Data: VALID_WEBM_B64,
           sizeBytes: 200,
         },
       ],

@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe("Accessibility & interactive UI behavior", () => {
-  it("supports WAI-ARIA tablist keyboard navigation and panel switching in TriageDossier", () => {
+  it("supports WAI-ARIA tablist keyboard navigation and panel switching in TriageDossier", async () => {
     const data = buildPreviewResponse("flood-school", "IN", "bilingual");
     expect(data).not.toBeNull();
     if (!data) return;
@@ -45,7 +45,7 @@ describe("Accessibility & interactive UI behavior", () => {
     fireEvent.keyDown(summaryTab, { key: "ArrowRight" });
     expect(evidenceTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "tab-evidence");
-    expect(screen.getByText(/Observed from submitted inputs/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Observed from submitted inputs/i)).toBeInTheDocument();
 
     // Home returns to the first tab
     fireEvent.keyDown(evidenceTab, { key: "Home" });
@@ -122,7 +122,7 @@ describe("Accessibility & interactive UI behavior", () => {
     expect(sanitizeTelHref("+91 112;evil")).toBe("tel:+91112");
   });
 
-  it("navigates Verified resources and Shareable brief tabs in TriageDossier", () => {
+  it("navigates Verified resources and Shareable brief tabs in TriageDossier", async () => {
     const data = buildPreviewResponse("flood-school", "IN", "bilingual");
     expect(data).not.toBeNull();
     if (!data) return;
@@ -142,7 +142,9 @@ describe("Accessibility & interactive UI behavior", () => {
 
     const resourcesTab = screen.getByRole("tab", { name: /Verified resources/i });
     fireEvent.click(resourcesTab);
-    expect(screen.getByText(/Verified emergency services and relief organizations/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Verified emergency services and relief organizations/i),
+    ).toBeInTheDocument();
 
     const browseBtn = screen.getByRole("button", { name: /Browse full IN verified directory/i });
     fireEvent.click(browseBtn);
@@ -150,7 +152,7 @@ describe("Accessibility & interactive UI behavior", () => {
 
     const reportTab = screen.getByRole("tab", { name: /Shareable brief/i });
     fireEvent.click(reportTab);
-    expect(screen.getByText(/Copy WhatsApp \/ SMS brief/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Copy WhatsApp \/ SMS brief/i)).toBeInTheDocument();
   });
 
   it("handles MediaIntakePanel scenario selection, language buttons, and submit/reset", () => {

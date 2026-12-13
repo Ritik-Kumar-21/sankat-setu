@@ -51,20 +51,23 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Downscales oversized camera images in the browser before Base64 encoding to reduce upload size
- * and Gemini API latency while keeping text and scene hazards sharp.
+ * Downscales large images in the browser before Base64 encoding to reduce upload size
+ * and Gemini API latency while keeping text and scene hazards legible.
  */
-async function optimizeImageBlob(file: File): Promise<{ blob: Blob; mimeType: string }> {
+async function optimizeImageBlob(
+  blob: Blob,
+  mimeType: string,
+): Promise<{ blob: Blob; mimeType: string }> {
   if (
-    file.size <= IMAGE_OPTIMIZE_THRESHOLD_BYTES ||
+    blob.size <= IMAGE_OPTIMIZE_THRESHOLD_BYTES ||
     typeof document === "undefined" ||
     typeof createImageBitmap === "undefined"
   ) {
-    return { blob: file, mimeType: file.type || "image/jpeg" };
+    return { blob, mimeType: mimeType || "image/jpeg" };
   }
 
   try {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await createImageBitmap(blob);
     const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -75,24 +78,24 @@ async function optimizeImageBlob(file: File): Promise<{ blob: Blob; mimeType: st
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       bitmap.close();
-      return { blob: file, mimeType: file.type || "image/jpeg" };
+      return { blob, mimeType: mimeType || "image/jpeg" };
     }
 
     ctx.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
 
-    const targetMime = file.type === "image/png" ? "image/png" : "image/jpeg";
+    const targetMime = mimeType === "image/png" ? "image/png" : "image/jpeg";
     const compressed = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, targetMime, 0.86),
+      canvas.toBlob(resolve, targetMime, 0.85),
     );
-    if (compressed && compressed.size < file.size) {
+    if (compressed && compressed.size < blob.size) {
       return { blob: compressed, mimeType: targetMime };
     }
   } catch {
     // Fall back to original blob if canvas decode is unsupported
   }
 
-  return { blob: file, mimeType: file.type || "image/jpeg" };
+  return { blob, mimeType: mimeType || "image/jpeg" };
 }
 
 export async function fileToAttachment(
@@ -110,7 +113,7 @@ export async function fileToAttachment(
       ?.trim() || "application/octet-stream";
 
   if (modality === "image") {
-    const optimized = await optimizeImageBlob(file);
+    const optimized = await optimizeImageBlob(file, cleanMime);
     targetBlob = optimized.blob;
     cleanMime = optimized.mimeType;
   }
@@ -137,14 +140,23 @@ export async function fetchSampleAttachment(params: {
   if (!response.ok) {
     throw new Error(`Unable to load sample media: ${params.name}`);
   }
-  const blob = await response.blob();
-  const base64Data = await blobToBase64(blob);
+  const rawBlob = await response.blob();
+  let targetBlob = rawBlob;
+  let targetMime = params.mimeType;
+
+  if (params.modality === "image") {
+    const optimized = await optimizeImageBlob(rawBlob, params.mimeType);
+    targetBlob = optimized.blob;
+    targetMime = optimized.mimeType;
+  }
+
+  const base64Data = await blobToBase64(targetBlob);
   return {
     id: `sample-${params.name}-${Math.random().toString(36).slice(2, 7)}`,
     name: params.name,
     modality: params.modality,
-    mimeType: params.mimeType,
+    mimeType: targetMime,
     base64Data,
-    sizeBytes: blob.size,
+    sizeBytes: targetBlob.size,
   };
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  assertSameOriginIfPresent,
+  guardPostRequest,
   handleRouteError,
   parseBoundedJson,
 } from "@/lib/api-helpers";
@@ -11,7 +11,6 @@ import {
   resolveGeminiModel,
   runMultimodalTriage,
 } from "@/lib/gemini-triage";
-import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { matchVerifiedResources } from "@/lib/resource-matcher";
 import type { AnalyzeResponsePayload } from "@/lib/types";
 
@@ -21,26 +20,8 @@ const MAX_ANALYZE_BODY_BYTES = 16 * 1024 * 1024;
 const ANALYZE_RATE_LIMIT = { windowMs: 60_000, maxRequests: 20 };
 
 export async function POST(request: Request) {
-  try {
-    assertSameOriginIfPresent(request);
-  } catch (error) {
-    return handleRouteError(error, "Forbidden request origin.");
-  }
-
-  const clientId = getClientIdentifier(request);
-  const limitCheck = checkRateLimit(`analyze:${clientId}`, ANALYZE_RATE_LIMIT);
-  if (!limitCheck.allowed) {
-    return NextResponse.json(
-      {
-        error: "Too many analysis requests. Please wait a moment and retry.",
-        code: "RATE_LIMITED",
-      },
-      {
-        status: 429,
-        headers: { "Retry-After": String(limitCheck.retryAfterSeconds) },
-      },
-    );
-  }
+  const rejected = guardPostRequest(request, "analyze", ANALYZE_RATE_LIMIT);
+  if (rejected) return rejected;
 
   let body: unknown;
   try {
@@ -105,7 +86,7 @@ export async function POST(request: Request) {
         model: usedModel,
         analyzedAt: new Date().toISOString(),
         inputSummary: {
-          textChars: payload.text.trim().length,
+          textChars: payload.text.length,
           imageCount,
           audioCount,
           region: payload.region,

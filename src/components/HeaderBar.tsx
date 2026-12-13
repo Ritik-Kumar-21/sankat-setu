@@ -91,7 +91,7 @@ export function HeaderBar({
               type="button"
               aria-pressed={uiLocale === "en"}
               onClick={() => onUiLocaleChange("en")}
-              className={`calm-transition rounded-[6px] px-2.5 py-1 text-[13px] font-medium ${
+              className={`calm-transition min-h-[28px] min-w-[36px] rounded-[6px] px-2.5 py-1 text-[13px] font-medium ${
                 uiLocale === "en"
                   ? "bg-[#1f1b16] text-[#fdfbf7]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -103,7 +103,7 @@ export function HeaderBar({
               type="button"
               aria-pressed={uiLocale === "hi"}
               onClick={() => onUiLocaleChange("hi")}
-              className={`calm-transition rounded-[6px] px-2.5 py-1 text-[13px] font-medium ${
+              className={`calm-transition min-h-[28px] min-w-[44px] rounded-[6px] px-2.5 py-1 text-[13px] font-medium ${
                 uiLocale === "hi"
                   ? "bg-[#1f1b16] text-[#fdfbf7]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -116,7 +116,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="calm-transition inline-flex items-center gap-2 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-1.5 text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-raised)]"
+            className="calm-transition inline-flex min-h-[34px] items-center gap-2 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-1.5 text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-raised)]"
           >
             <span
               className={`h-2 w-2 rounded-full ${

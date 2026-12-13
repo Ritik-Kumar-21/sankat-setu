@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { WifiOff } from "lucide-react";
 import { ApiKeyModal } from "@/components/ApiKeyModal";
 import { HeaderBar } from "@/components/HeaderBar";
 import { MediaIntakePanel } from "@/components/MediaIntakePanel";
@@ -47,17 +48,28 @@ export function WorkspaceShell({
     buildPreviewResponse("flood-school", "IN", "bilingual"),
   );
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
+
   const analyzeAbortRef = useRef<AbortController | null>(null);
+  const analyzeInFlightRef = useRef(false);
 
-  const geminiConfigured = serverConfigured || sessionApiKey.trim().length >= 10;
+  const geminiConfigured = serverConfigured || sessionApiKey.trim().length >= 20;
 
-  // Hydrate initial scenario media & session preferences
   useEffect(() => {
     let cancelled = false;
 
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
     async function hydrateWorkspace() {
+      if (typeof navigator !== "undefined" && navigator.onLine === false && !cancelled) {
+        setIsOnline(false);
+      }
+
       const savedKey = window.sessionStorage.getItem(SESSION_KEY_STORAGE) ?? "";
       const savedModel = window.sessionStorage.getItem(SESSION_MODEL_STORAGE) ?? "";
 
@@ -100,6 +112,9 @@ export function WorkspaceShell({
     void hydrateWorkspace();
     return () => {
       cancelled = true;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      analyzeAbortRef.current?.abort();
     };
   }, []);
 
@@ -154,7 +169,6 @@ export function WorkspaceShell({
         setAttachments([]);
       }
 
-      // Immediately show reference preview if no key is configured, or prefill ready for live run
       if (!geminiConfigured) {
         setDossier(
           buildPreviewResponse(
@@ -169,7 +183,19 @@ export function WorkspaceShell({
   );
 
   const handleAnalyze = useCallback(async () => {
+    if (analyzeInFlightRef.current) return;
     setErrorMessage(null);
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setIsOnline(false);
+      setErrorMessage(
+        uiLocale === "hi"
+          ? "इंटरनेट कनेक्शन बंद है। नेटवर्क जुड़ने पर पुनः प्रयास करें या सीधे 112 पर कॉल करें।"
+          : "Network disconnected. Reconnect and retry, or call 112 / 911 directly for immediate emergency help.",
+      );
+      setStatusAnnouncement("Offline: unable to run live analysis.");
+      return;
+    }
 
     if (!geminiConfigured) {
       if (activeScenarioId) {
@@ -189,6 +215,7 @@ export function WorkspaceShell({
       return;
     }
 
+    analyzeInFlightRef.current = true;
     analyzeAbortRef.current?.abort();
     const controller = new AbortController();
     analyzeAbortRef.current = controller;
@@ -226,9 +253,12 @@ export function WorkspaceShell({
       if (error instanceof DOMException && error.name === "AbortError") {
         return;
       }
-      setErrorMessage("Network error while contacting Gemini triage API.");
+      setErrorMessage(
+        "Network error while contacting Gemini triage API. Check connectivity and retry.",
+      );
       setStatusAnnouncement("Analysis failed due to network error.");
     } finally {
+      analyzeInFlightRef.current = false;
       if (analyzeAbortRef.current === controller) {
         analyzeAbortRef.current = null;
         setIsAnalyzing(false);
@@ -248,6 +278,7 @@ export function WorkspaceShell({
   ]);
 
   const handleReset = useCallback(() => {
+    analyzeInFlightRef.current = false;
     analyzeAbortRef.current?.abort();
     analyzeAbortRef.current = null;
     setIsAnalyzing(false);
@@ -297,6 +328,21 @@ export function WorkspaceShell({
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
+      {!isOnline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print border-b border-[#b91c1c]/20 bg-[#fef2f2] px-4 py-2 text-center text-[13px] font-medium text-[#991b1b]"
+        >
+          <span className="inline-flex items-center gap-2">
+            <WifiOff className="h-4 w-4" aria-hidden="true" />
+            <span>
+              You appear offline. Live Gemini triage is unavailable; verified directory tabs and statutory calls (112 / 911) remain accessible.
+            </span>
+          </span>
+        </div>
+      )}
+
       <main
         id="main-content"
         tabIndex={-1}
@@ -340,6 +386,7 @@ export function WorkspaceShell({
               geminiConfigured={geminiConfigured}
               sessionApiKey={sessionApiKey}
               activeModel={activeModel}
+              isAnalyzing={isAnalyzing}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           </div>

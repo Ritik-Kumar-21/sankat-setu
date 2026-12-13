@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  assertSameOriginIfPresent,
+  guardPostRequest,
   handleRouteError,
   parseBoundedJson,
 } from "@/lib/api-helpers";
@@ -11,7 +11,6 @@ import {
   resolveGeminiModel,
   runFollowUpUpdate,
 } from "@/lib/gemini-triage";
-import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
@@ -19,26 +18,8 @@ const MAX_FOLLOWUP_BODY_BYTES = 512 * 1024;
 const FOLLOWUP_RATE_LIMIT = { windowMs: 60_000, maxRequests: 25 };
 
 export async function POST(request: Request) {
-  try {
-    assertSameOriginIfPresent(request);
-  } catch (error) {
-    return handleRouteError(error, "Forbidden request origin.");
-  }
-
-  const clientId = getClientIdentifier(request);
-  const limitCheck = checkRateLimit(`followup:${clientId}`, FOLLOWUP_RATE_LIMIT);
-  if (!limitCheck.allowed) {
-    return NextResponse.json(
-      {
-        error: "Too many follow-up requests. Please wait before retrying.",
-        code: "RATE_LIMITED",
-      },
-      {
-        status: 429,
-        headers: { "Retry-After": String(limitCheck.retryAfterSeconds) },
-      },
-    );
-  }
+  const rejected = guardPostRequest(request, "followup", FOLLOWUP_RATE_LIMIT);
+  if (rejected) return rejected;
 
   let body: unknown;
   try {

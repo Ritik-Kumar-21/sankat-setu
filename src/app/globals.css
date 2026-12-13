@@ -16,6 +16,10 @@
   --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html {
+  scroll-padding-top: 84px;
+}
+
 html,
 body {
   background-color: var(--bg-page);

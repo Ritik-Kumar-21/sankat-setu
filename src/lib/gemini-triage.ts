@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type, type Part, type Schema } from "@google/genai";
 import { z } from "zod";
-import { sanitizeFilename } from "@/lib/api-helpers";
+import { sanitizeFilename, sanitizeUserText, verifyMediaMagicBytes } from "@/lib/api-helpers";
 import {
   FollowUpUpdateSchema,
   IncidentCategorySchema,
@@ -93,15 +93,15 @@ export const AttachmentPayloadSchema = z.object({
 
 export const AnalyzeRequestSchema = z
   .object({
-    text: z.string().max(12000).default(""),
-    locationText: z.string().max(400).default(""),
+    text: z.string().max(12000).default("").transform(sanitizeUserText),
+    locationText: z.string().max(400).default("").transform(sanitizeUserText),
     region: RegionCodeSchema.default("IN"),
     reportLanguage: ReportLanguageSchema.default("bilingual"),
     model: z.string().max(100).optional(),
     attachments: z.array(AttachmentPayloadSchema).max(MAX_ATTACHMENTS).default([]),
   })
   .superRefine((data, ctx) => {
-    if (data.text.trim().length === 0 && data.attachments.length === 0) {
+    if (data.text.length === 0 && data.attachments.length === 0) {
       ctx.addIssue({
         code: "custom",
         message: "Provide a text description, at least one image/screenshot, or a voice recording.",
@@ -118,6 +118,11 @@ export const AnalyzeRequestSchema = z
           code: "custom",
           message: `Attachment #${idx + 1} has unsupported ${att.modality} MIME type "${att.mimeType}".`,
         });
+      } else if (!verifyMediaMagicBytes(normalizedMime, att.base64Data)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Attachment #${idx + 1} binary signature does not match "${normalizedMime}".`,
+        });
       }
       totalBase64Length += att.base64Data.length;
     }
@@ -132,7 +137,7 @@ export const AnalyzeRequestSchema = z
 
 export const FollowUpRequestSchema = z.object({
   report: TriageReportSchema,
-  updateText: z.string().trim().min(2).max(4000),
+  updateText: z.string().transform(sanitizeUserText).pipe(z.string().min(2).max(4000)),
   reportLanguage: ReportLanguageSchema.default("bilingual"),
   model: z.string().max(100).optional(),
 });

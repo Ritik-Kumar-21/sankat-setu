@@ -23,6 +23,7 @@ import { POST as followupPost } from "@/app/api/followup/route";
 import { GET as healthGet, POST as healthPost } from "@/app/api/health/route";
 
 const VALID_API_KEY = "AIzaSyMockedValidKeyForTests123456";
+const VALID_JPEG_B64 = "/9j/4AAQSkZJRgAB";
 
 describe("API routes with mocked Gemini SDK", () => {
   beforeEach(() => {
@@ -55,7 +56,7 @@ describe("API routes with mocked Gemini SDK", () => {
             name: "flood.jpg",
             modality: "image",
             mimeType: "image/jpeg",
-            base64Data: "ZmFrZWltYWdl",
+            base64Data: VALID_JPEG_B64,
             sizeBytes: 1200,
           },
         ],
@@ -65,7 +66,7 @@ describe("API routes with mocked Gemini SDK", () => {
     const res = await analyzePost(req);
     expect(res.status).toBe(200);
     const json = (await res.json()) as {
-      report: { urgency: string };
+      report: { urgency: string; locationSummary: { needsAddressVerification: boolean } };
       matchedResources: Array<{ id: string }>;
       metadata: { mode: string; inputSummary: { imageCount: number } };
     };
@@ -73,12 +74,13 @@ describe("API routes with mocked Gemini SDK", () => {
     expect(json.metadata.mode).toBe("live_gemini");
     expect(json.metadata.inputSummary.imageCount).toBe(1);
     expect(json.report.urgency).toBe("CRITICAL");
+    expect(json.report.locationSummary.needsAddressVerification).toBe(true);
     expect(json.matchedResources.some((r) => r.id === "in-erss-112")).toBe(true);
     expect(generateContentMock).toHaveBeenCalledTimes(1);
   });
 
-  it("POST /api/analyze rejects malformed Base64 attachment injection", async () => {
-    const req = new Request("http://localhost/api/analyze", {
+  it("POST /api/analyze rejects malformed Base64 and spoofed binary magic bytes", async () => {
+    const scriptReq = new Request("http://localhost/api/analyze", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -98,9 +100,31 @@ describe("API routes with mocked Gemini SDK", () => {
         ],
       }),
     });
+    expect((await analyzePost(scriptReq)).status).toBe(400);
 
-    const res = await analyzePost(req);
-    expect(res.status).toBe(400);
+    const spoofReq = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": VALID_API_KEY,
+      },
+      body: JSON.stringify({
+        text: "Help",
+        attachments: [
+          {
+            id: "bad-2",
+            name: "spoof.jpg",
+            modality: "image",
+            mimeType: "image/jpeg",
+            base64Data: Buffer.from("<html><body>fake</body></html>").toString("base64"),
+            sizeBytes: 100,
+          },
+        ],
+      }),
+    });
+    const spoofRes = await analyzePost(spoofReq);
+    expect(spoofRes.status).toBe(400);
+    expect((await spoofRes.json()).error).toContain("binary signature");
   });
 
   it("POST /api/analyze returns 413 when content-length exceeds 16 MB", async () => {
@@ -117,26 +141,53 @@ describe("API routes with mocked Gemini SDK", () => {
     expect(res.status).toBe(413);
   });
 
-  it("POST /api/analyze maps malformed model JSON to 502 SCHEMA_VALIDATION_FAILED", async () => {
+  it("POST /api/analyze maps unexpected AI output (malformed JSON / invalid schema / empty) to 502", async () => {
     generateContentMock.mockResolvedValueOnce({ text: "{invalid-json" });
-
-    const req = new Request("http://localhost/api/analyze", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-gemini-api-key": VALID_API_KEY,
-        "x-forwarded-for": "192.0.2.20",
-      },
-      body: JSON.stringify({
-        text: "Emergency",
-        attachments: [],
+    const badJsonRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.20",
+        },
+        body: JSON.stringify({ text: "Emergency", attachments: [] }),
       }),
-    });
+    );
+    expect(badJsonRes.status).toBe(502);
+    expect((await badJsonRes.json()).code).toBe("SCHEMA_VALIDATION_FAILED");
 
-    const res = await analyzePost(req);
-    expect(res.status).toBe(502);
-    const json = (await res.json()) as { code: string };
-    expect(json.code).toBe("SCHEMA_VALIDATION_FAILED");
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify({ incidentTitle: "Only partial field", category: "invalid_enum" }),
+    });
+    const badSchemaRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.21",
+        },
+        body: JSON.stringify({ text: "Emergency", attachments: [] }),
+      }),
+    );
+    expect(badSchemaRes.status).toBe(502);
+    expect((await badSchemaRes.json()).code).toBe("SCHEMA_VALIDATION_FAILED");
+
+    generateContentMock.mockResolvedValueOnce({ text: "" });
+    const emptyRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.22",
+        },
+        body: JSON.stringify({ text: "Emergency", attachments: [] }),
+      }),
+    );
+    expect(emptyRes.status).toBe(502);
+    expect((await emptyRes.json()).code).toBe("EMPTY_RESPONSE");
   });
 
   it("POST /api/analyze enforces sliding-window rate limit (429)", async () => {
@@ -254,7 +305,6 @@ describe("API routes with mocked Gemini SDK", () => {
     expect(postJson.ok).toBe(true);
     expect(postJson.availableModels).toEqual(["gemini-4-hydrogen", "gemini-4-neon"]);
 
-    // Missing key -> 400
     const noKeyRes = await healthPost(
       new Request("http://localhost/api/health", {
         method: "POST",
@@ -263,7 +313,6 @@ describe("API routes with mocked Gemini SDK", () => {
     );
     expect(noKeyRes.status).toBe(400);
 
-    // Rejected key -> 401
     listModelsMock.mockRejectedValueOnce(new Error("API_KEY_INVALID"));
     const badKeyRes = await healthPost(
       new Request("http://localhost/api/health", {
@@ -277,7 +326,7 @@ describe("API routes with mocked Gemini SDK", () => {
     expect(badKeyRes.status).toBe(401);
   });
 
-  it("maps Gemini upstream 401/429/404 errors and validates /api/followup failures", async () => {
+  it("maps Gemini upstream 401/429/404 errors, handles 503 fallback, and validates /api/followup failures", async () => {
     generateContentMock.mockRejectedValueOnce(new Error("403 PERMISSION_DENIED api key"));
     const unauthRes = await analyzePost(
       new Request("http://localhost/api/analyze", {
@@ -356,7 +405,24 @@ describe("API routes with mocked Gemini SDK", () => {
     const fallbackJson = (await fallbackRes.json()) as { metadata: { model: string } };
     expect(fallbackJson.metadata.model).toBe("gemini-3.5-flash-lite");
 
-    // Follow-up missing key -> 401
+    // Exhausted fallback returns 503
+    generateContentMock
+      .mockRejectedValueOnce(new Error("503 overloaded"))
+      .mockRejectedValueOnce(new Error("503 overloaded"))
+      .mockRejectedValueOnce(new Error("503 overloaded"));
+    const exhaustedRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.86",
+        },
+        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+      }),
+    );
+    expect(exhaustedRes.status).toBe(503);
+
     const followNoKey = await followupPost(
       new Request("http://localhost/api/followup", {
         method: "POST",

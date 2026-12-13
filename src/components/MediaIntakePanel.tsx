@@ -13,7 +13,10 @@ import {
   Square,
   Trash2,
   Upload,
+  X,
+  ZoomIn,
 } from "lucide-react";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { UI_COPY } from "@/lib/i18n";
 import {
   MAX_AUDIO_FILES,
@@ -65,19 +68,10 @@ export function MediaIntakePanel({
   const copy = UI_COPY[uiLocale];
   const imageInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const animFrameRef = useRef<number | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
 
   const [isDragging, setIsDragging] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<MediaAttachmentPayload | null>(null);
 
   const imageAttachments = useMemo(
     () => attachments.filter((a) => a.modality === "image"),
@@ -87,33 +81,6 @@ export function MediaIntakePanel({
     () => attachments.filter((a) => a.modality === "audio"),
     [attachments],
   );
-
-  const stopAudioCleanup = useCallback(() => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close();
-      audioCtxRef.current = null;
-    }
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
-      }
-      streamRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      stopAudioCleanup();
-    };
-  }, [stopAudioCleanup]);
 
   const handleAddFiles = useCallback(
     async (files: FileList | File[], expectedModality?: "image" | "audio") => {
@@ -177,7 +144,21 @@ export function MediaIntakePanel({
     [attachments, onAttachmentsChange, onClearError],
   );
 
-  // Support Ctrl+V / Cmd+V screenshot pasting anywhere in the panel
+  const handleRecordedFile = useCallback(
+    async (recordedFile: File) => {
+      await handleAddFiles([recordedFile], "audio");
+    },
+    [handleAddFiles],
+  );
+
+  const { canvasRef, isRecording, recordingSeconds, startRecording, stopRecording } =
+    useVoiceRecorder({
+      maxAudioFiles: MAX_AUDIO_FILES,
+      currentAudioCount: audioAttachments.length,
+      onRecordedFile: handleRecordedFile,
+      onNotice: setMediaNotice,
+    });
+
   useEffect(() => {
     function handlePaste(event: ClipboardEvent) {
       const items = event.clipboardData?.items;
@@ -206,120 +187,14 @@ export function MediaIntakePanel({
     return () => window.removeEventListener("paste", handlePaste);
   }, [handleAddFiles]);
 
-  async function startVoiceRecording() {
-    setMediaNotice(null);
-    onClearError();
-
-    if (audioAttachments.length >= MAX_AUDIO_FILES) {
-      setMediaNotice(`Maximum ${MAX_AUDIO_FILES} audio clips allowed per report.`);
-      return;
+  useEffect(() => {
+    if (!lightboxImage) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setLightboxImage(null);
     }
-
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === "undefined"
-    ) {
-      setMediaNotice("Voice recording is unavailable in this browser. Upload an audio file instead.");
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-
-      const preferredTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
-      const supportedMime = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type));
-      const recorder = supportedMime
-        ? new MediaRecorder(stream, { mimeType: supportedMime })
-        : new MediaRecorder(stream);
-
-      chunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        const mime = recorder.mimeType || supportedMime || "audio/webm";
-        const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm";
-        const blob = new Blob(chunksRef.current, { type: mime });
-        stopAudioCleanup();
-        setIsRecording(false);
-        setRecordingSeconds(0);
-
-        if (blob.size < 256) {
-          setMediaNotice("Recording was too short to capture speech.");
-          return;
-        }
-
-        const recordedFile = new File([blob], `voice-note-${Date.now()}.${ext}`, {
-          type: mime,
-        });
-        await handleAddFiles([recordedFile], "audio");
-      };
-
-      // Live audio waveform visualization
-      const AudioCtx = window.AudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        audioCtxRef.current = ctx;
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 64;
-        source.connect(analyser);
-
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
-        const drawWaveform = () => {
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-          const g = canvas.getContext("2d");
-          if (!g) return;
-          analyser.getByteFrequencyData(dataArray);
-          g.clearRect(0, 0, canvas.width, canvas.height);
-          const barCount = 24;
-          const gap = 3;
-          const barWidth = (canvas.width - gap * (barCount - 1)) / barCount;
-          for (let i = 0; i < barCount; i++) {
-            const val = dataArray[i] ?? 0;
-            const barHeight = Math.max(4, (val / 255) * (canvas.height - 4));
-            const x = i * (barWidth + gap);
-            const y = (canvas.height - barHeight) / 2;
-            g.fillStyle = "#b93815";
-            g.fillRect(x, y, barWidth, barHeight);
-          }
-          animFrameRef.current = requestAnimationFrame(drawWaveform);
-        };
-        animFrameRef.current = requestAnimationFrame(drawWaveform);
-      }
-
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
-      setRecordingSeconds(0);
-
-      timerRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          if (prev >= 120) {
-            mediaRecorderRef.current?.stop();
-            return prev;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-    } catch {
-      stopAudioCleanup();
-      setIsRecording(false);
-      setMediaNotice("Microphone access denied or unavailable. You can upload an audio file instead.");
-    }
-  }
-
-  function stopVoiceRecording() {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
-  }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxImage]);
 
   function removeAttachment(id: string) {
     onAttachmentsChange(attachments.filter((item) => item.id !== id));
@@ -354,8 +229,9 @@ export function MediaIntakePanel({
                 key={scenario.id}
                 type="button"
                 aria-pressed={active}
+                disabled={isAnalyzing}
                 onClick={() => onSelectScenario(scenario.id)}
-                className={`calm-transition flex flex-col items-start rounded-[10px] border px-3 py-2 text-left ${
+                className={`calm-transition flex min-h-[44px] flex-col items-start rounded-[10px] border px-3 py-2 text-left disabled:opacity-60 ${
                   active
                     ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                     : "border-[var(--border-hairline)] bg-[var(--bg-page)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-raised)]"
@@ -409,6 +285,7 @@ export function MediaIntakePanel({
             <MapPin
               className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
               strokeWidth={1.5}
+              aria-hidden="true"
             />
             <input
               id="incident-location-input"
@@ -445,7 +322,7 @@ export function MediaIntakePanel({
                 type="button"
                 aria-pressed={reportLanguage === opt.id}
                 onClick={() => onReportLanguageChange(opt.id)}
-                className={`calm-transition rounded-[6px] py-1.5 text-[12px] font-medium ${
+                className={`calm-transition min-h-[30px] rounded-[6px] py-1.5 text-[12px] font-medium ${
                   reportLanguage === opt.id
                     ? "bg-white text-[var(--text-primary)] shadow-xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -522,37 +399,37 @@ export function MediaIntakePanel({
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}
-              className="calm-transition inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-raised)]"
+              className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-raised)]"
             >
-              <ImagePlus className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              <ImagePlus className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
               <span>{copy.browseImages}</span>
             </button>
 
             <button
               type="button"
               onClick={() => audioInputRef.current?.click()}
-              className="calm-transition inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-raised)]"
+              className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-raised)]"
             >
-              <Upload className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              <Upload className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
               <span>{copy.browseAudio}</span>
             </button>
 
             {!isRecording ? (
               <button
                 type="button"
-                onClick={() => void startVoiceRecording()}
-                className="calm-transition inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                onClick={() => void startRecording()}
+                className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
               >
-                <Mic className="h-4 w-4" strokeWidth={1.5} />
+                <Mic className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 <span>{copy.recordVoice}</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={stopVoiceRecording}
-                className="calm-transition inline-flex items-center gap-1.5 rounded-[8px] bg-[#b91c1c] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#991b1b]"
+                onClick={stopRecording}
+                className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] bg-[#b91c1c] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#991b1b]"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                 <span>
                   {copy.stopRecording} ({formatDuration(recordingSeconds)})
                 </span>
@@ -588,15 +465,25 @@ export function MediaIntakePanel({
                 key={img.id}
                 className="group relative overflow-hidden rounded-[10px] border border-[var(--border-hairline)] bg-white"
               >
-                <Image
-                  src={`data:${img.mimeType};base64,${img.base64Data}`}
-                  alt={img.name}
-                  width={320}
-                  height={160}
-                  unoptimized
-                  className="h-24 w-full object-cover"
-                />
-                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(img)}
+                  aria-label={`Inspect ${img.name}`}
+                  className="relative block w-full text-left"
+                >
+                  <Image
+                    src={`data:${img.mimeType};base64,${img.base64Data}`}
+                    alt={img.name}
+                    width={320}
+                    height={160}
+                    unoptimized
+                    className="h-24 w-full object-cover"
+                  />
+                  <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-[6px] bg-[#1f1b16]/70 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+                <div className="flex items-center justify-between gap-1 px-2.5 py-1.5">
                   <div className="min-w-0">
                     <p className="truncate text-[11px] font-medium text-[var(--text-primary)]">
                       {img.name}
@@ -609,9 +496,9 @@ export function MediaIntakePanel({
                     type="button"
                     onClick={() => removeAttachment(img.id)}
                     aria-label={`Remove ${img.name}`}
-                    className="calm-transition rounded-[6px] p-1 text-[var(--text-muted)] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
+                    className="calm-transition inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-[6px] p-1.5 text-[var(--text-muted)] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
                   >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -632,6 +519,7 @@ export function MediaIntakePanel({
                     <AudioLines
                       className="h-4 w-4 shrink-0 text-[var(--accent)]"
                       strokeWidth={1.5}
+                      aria-hidden="true"
                     />
                     <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">
                       {clip.name}
@@ -644,9 +532,9 @@ export function MediaIntakePanel({
                     type="button"
                     onClick={() => removeAttachment(clip.id)}
                     aria-label={`Remove ${clip.name}`}
-                    className="calm-transition rounded-[6px] p-1 text-[var(--text-muted)] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
+                    className="calm-transition inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-[6px] p-1.5 text-[var(--text-muted)] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
                   >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 </div>
                 <audio
@@ -676,16 +564,16 @@ export function MediaIntakePanel({
           type="button"
           onClick={onAnalyze}
           disabled={!canSubmit}
-          className="calm-transition inline-flex flex-1 items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="calm-transition inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isAnalyzing ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} aria-hidden="true" />
               <span>{copy.analyzingAction}</span>
             </>
           ) : (
             <>
-              <Send className="h-4 w-4" strokeWidth={1.75} />
+              <Send className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>{copy.analyzeAction}</span>
             </>
           )}
@@ -695,12 +583,49 @@ export function MediaIntakePanel({
           type="button"
           onClick={onReset}
           disabled={isAnalyzing}
-          className="calm-transition inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border-strong)] bg-white px-3 py-2.5 text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)] disabled:opacity-50"
+          className="calm-transition inline-flex min-h-[42px] items-center gap-1.5 rounded-[10px] border border-[var(--border-strong)] bg-white px-3 py-2.5 text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)] disabled:opacity-50"
         >
-          <RotateCcw className="h-4 w-4" strokeWidth={1.5} />
+          <RotateCcw className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
           <span>{copy.clearAction}</span>
         </button>
       </div>
+
+      {/* Accessible Image Lightbox */}
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview of ${lightboxImage.name}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1f1b16]/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxImage(null);
+          }}
+        >
+          <div className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-4">
+              <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                {lightboxImage.name} ({formatBytes(lightboxImage.sizeBytes)})
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Close image preview"
+                className="calm-transition inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <Image
+              src={`data:${lightboxImage.mimeType};base64,${lightboxImage.base64Data}`}
+              alt={lightboxImage.name}
+              width={1000}
+              height={700}
+              unoptimized
+              className="max-h-[75vh] w-auto rounded-[8px] object-contain"
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -270,7 +270,7 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
 
     // Shareable brief exports
     fireEvent.click(screen.getByRole("tab", { name: /Shareable brief/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Copy WhatsApp \/ SMS brief/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Copy WhatsApp \/ SMS brief/i }));
     fireEvent.click(screen.getByRole("button", { name: /Copy Markdown report/i }));
     fireEvent.click(screen.getByRole("button", { name: /Download JSON/i }));
     fireEvent.click(screen.getByRole("button", { name: /Print \/ Save PDF/i }));
@@ -282,7 +282,7 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
 
     // Responder update live follow-up
     fireEvent.click(screen.getByRole("tab", { name: /Responder update/i }));
-    fireEvent.change(screen.getByLabelText(/Send field update/i), {
+    fireEvent.change(await screen.findByLabelText(/Send field update/i), {
       target: { value: "Ambulance called, what next?" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Update triage/i }));
@@ -488,5 +488,89 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(screen.getByRole("alert")).toHaveTextContent(/Gemini API key is required/i);
     });
+  });
+
+  it("disables empty form submission, inspects image lightbox, prevents duplicate simultaneous submissions, and handles offline mode", async () => {
+    let analyzeCalls = 0;
+    const analyzeResolver: { resolve?: (res: Response) => void } = {};
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/health")) {
+        return new Response(JSON.stringify({ geminiConfigured: true, keySource: "server_env" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/analyze")) {
+        analyzeCalls += 1;
+        return new Promise<Response>((resolve) => {
+          analyzeResolver.resolve = resolve;
+        });
+      }
+      return new Response("img", { status: 200, headers: { "Content-Type": "image/jpeg" } });
+    });
+
+    render(
+      <WorkspaceShell
+        initialServerConfigured={true}
+        initialDefaultModel="gemini-3.1-flash-lite"
+      />,
+    );
+
+    // Wait for initial sample image attachment then inspect lightbox
+    const inspectBtn = await screen.findByRole("button", { name: /Inspect flooded-school-street\.jpg/i });
+    fireEvent.click(inspectBtn);
+    expect(screen.getByRole("dialog", { name: /Preview of flooded-school-street\.jpg/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // Empty form submission is disabled after Reset
+    fireEvent.click(screen.getByRole("button", { name: /Reset/i }));
+    const analyzeBtn = screen.getByRole("button", { name: /Analyze incident/i });
+    expect(analyzeBtn).toBeDisabled();
+
+    // Simultaneous double-click only triggers ONE fetch call
+    fireEvent.change(screen.getByLabelText(/Situation note or forwarded message/i), {
+      target: { value: "Flooding near bridge" },
+    });
+    expect(analyzeBtn).not.toBeDisabled();
+    fireEvent.click(analyzeBtn);
+    fireEvent.click(analyzeBtn);
+    expect(analyzeCalls).toBe(1);
+
+    await waitFor(() => {
+      expect(analyzeResolver.resolve).toBeDefined();
+    });
+
+    analyzeResolver.resolve?.(
+      new Response(JSON.stringify(buildPreviewResponse("flood-school")), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Rising Floodwater Blocking Road Access/i }),
+      ).toBeInTheDocument();
+    });
+
+    // Network disconnection displays offline banner and blocks request gracefully
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    window.dispatchEvent(new Event("offline"));
+    await waitFor(() => {
+      expect(screen.getByText(/You appear offline/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze incident/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Network disconnected/i);
+    });
+    expect(analyzeCalls).toBe(1);
+
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+    window.dispatchEvent(new Event("online"));
   });
 });
