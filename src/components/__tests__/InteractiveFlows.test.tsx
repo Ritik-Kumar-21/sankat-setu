@@ -324,7 +324,10 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response(new Blob(["img"], { type: "image/jpeg" }), { status: 200 });
+      return new Response("img", {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
     });
 
     render(

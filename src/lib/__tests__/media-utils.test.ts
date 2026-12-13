@@ -35,7 +35,10 @@ describe("media-utils", () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
-        new Response(new Blob(["abc"], { type: "audio/wav" }), { status: 200 }),
+        new Response("abc", {
+          status: 200,
+          headers: { "Content-Type": "audio/wav" },
+        }),
       )
       .mockResolvedValueOnce(new Response("Not found", { status: 404 }));
 
