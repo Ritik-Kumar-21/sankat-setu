@@ -107,9 +107,9 @@ describe("resolveGeminiApiKey & resolveGeminiModel", () => {
     expect(resolveGeminiApiKey("   ")).toBeNull();
     expect(resolveGeminiApiKey("short")).toBeNull();
     expect(resolveGeminiApiKey("AIzaSyFakeExampleKey12345")).toBe("AIzaSyFakeExampleKey12345");
-    expect(resolveGeminiModel(undefined)).toBe("gemini-4-hydrogen");
+    expect(resolveGeminiModel(undefined)).toBe("gemini-3.1-flash-lite");
     expect(resolveGeminiModel("gemini-4-neon")).toBe("gemini-4-neon");
-    expect(resolveGeminiModel("bad model name with spaces!")).toBe("gemini-4-hydrogen");
+    expect(resolveGeminiModel("bad model name with spaces!")).toBe("gemini-3.1-flash-lite");
   });
 });
 

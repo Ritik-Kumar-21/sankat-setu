@@ -14,7 +14,7 @@ Designed around a strict **anti-hallucination safety architecture**, SankatSetu 
    - Built-in **live browser voice recorder** (`MediaRecorder` + Web Audio `AnalyserNode` real-time waveform meter) plus `.wav`, `.mp3`, `.webm`, `.ogg`, and `.m4a` audio uploads.
 
 2. **Meaningful Gemini API Integration (`@google/genai`)**
-   - **`POST /api/analyze`**: Single-pass multimodal inference via `GoogleGenAI.models.generateContent` (`gemini-4-hydrogen` default, configurable to `gemini-4-neon` / `gemini-4-carbon`) passing mixed text, inline image bytes, and inline audio bytes together with strict OpenAPI `responseSchema` + `Zod` validation.
+   - **`POST /api/analyze`**: Single-pass multimodal inference via `GoogleGenAI.models.generateContent` (`gemini-3.1-flash-lite` default with resilient multi-model fallback across `gemini-3.5-flash-lite` and `gemini-4-hydrogen`, plus configurable selection of `gemini-3.8-flash` / `gemini-4-neon`) passing mixed text, inline image bytes, and inline audio bytes together with strict OpenAPI `responseSchema` + `Zod` validation.
    - **Native Audio Transcription & OCR**: Transcribes spoken Hindi/English voice memos verbatim with translations, and extracts text and physical hazards from forwarded chat screenshots and street photos while stating what *cannot* be confirmed from the image alone.
    - **`POST /api/followup`**: Live responder follow-up coach that updates urgency, immediate action steps, and dispatcher call scripts as ground conditions evolve.
    - **`POST /api/health`**: Non-persistent key verification against `ai.models.list()`.
@@ -97,7 +97,7 @@ Add your Gemini API key to `.env.local`:
 
 ```env
 GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-3.1-flash-lite
 ```
 
 > **Note:** You can also start the app without `.env.local` to explore all 4 built-in multimodal sample scenarios in **Reference Preview Mode**, or supply an in-session key securely through the **Gemini API** settings modal in the header.

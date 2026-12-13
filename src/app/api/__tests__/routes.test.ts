@@ -287,7 +287,11 @@ describe("API routes with mocked Gemini SDK", () => {
           "x-gemini-api-key": VALID_API_KEY,
           "x-forwarded-for": "192.0.2.81",
         },
-        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+        body: JSON.stringify({
+          text: "Flooded school",
+          model: "gemini-4-neon",
+          attachments: [],
+        }),
       }),
     );
     expect(unauthRes.status).toBe(401);
@@ -301,7 +305,11 @@ describe("API routes with mocked Gemini SDK", () => {
           "x-gemini-api-key": VALID_API_KEY,
           "x-forwarded-for": "192.0.2.82",
         },
-        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+        body: JSON.stringify({
+          text: "Flooded school",
+          model: "gemini-4-neon",
+          attachments: [],
+        }),
       }),
     );
     expect(quotaRes.status).toBe(429);
@@ -315,10 +323,38 @@ describe("API routes with mocked Gemini SDK", () => {
           "x-gemini-api-key": VALID_API_KEY,
           "x-forwarded-for": "192.0.2.83",
         },
-        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+        body: JSON.stringify({
+          text: "Flooded school",
+          model: "custom-unavailable-model",
+          attachments: [],
+        }),
       }),
     );
     expect(modelRes.status).toBe(400);
+
+    // Resilient fallback: 503 on default model automatically falls back to next model
+    generateContentMock
+      .mockRejectedValueOnce(new Error("503 service unavailable"))
+      .mockResolvedValueOnce({
+        text: JSON.stringify(SAMPLE_SCENARIOS[0]!.previewReport),
+      });
+    const fallbackRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.85",
+        },
+        body: JSON.stringify({
+          text: "Flooded school",
+          attachments: [],
+        }),
+      }),
+    );
+    expect(fallbackRes.status).toBe(200);
+    const fallbackJson = (await fallbackRes.json()) as { metadata: { model: string } };
+    expect(fallbackJson.metadata.model).toBe("gemini-3.5-flash-lite");
 
     // Follow-up missing key -> 401
     const followNoKey = await followupPost(

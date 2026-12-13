@@ -15,28 +15,39 @@ import {
   type TriageReport,
 } from "@/lib/types";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
+
+export const RESILIENT_FALLBACK_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
+] as const;
 
 export const SUPPORTED_GEMINI_MODELS = [
   {
-    id: "gemini-4-hydrogen",
-    label: "Gemini 4 Hydrogen",
-    note: "Fast multimodal default for text, images, and audio",
-  },
-  {
-    id: "gemini-2.5-flash",
-    label: "Gemini 2.5 Flash",
-    note: "Stable Google AI Studio multimodal workhorse",
-  },
-  {
-    id: "gemini-2.5-pro",
-    label: "Gemini 2.5 Pro",
-    note: "Deep reasoning for complex multi-source emergencies",
-  },
-  {
     id: "gemini-3.1-flash-lite",
     label: "Gemini 3.1 Flash Lite",
-    note: "Low-latency lightweight triage",
+    note: "Fast verified multimodal default for text, photos, and Hindi/English audio",
+  },
+  {
+    id: "gemini-3.5-flash-lite",
+    label: "Gemini 3.5 Flash Lite",
+    note: "Lightweight multimodal backup model",
+  },
+  {
+    id: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
+    note: "High-capacity multimodal triage",
+  },
+  {
+    id: "gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
+    note: "Balanced reasoning model",
+  },
+  {
+    id: "gemini-4-neon",
+    label: "Gemini 4 Neon",
+    note: "Frontier multi-step triage reasoning",
   },
 ] as const;
 
@@ -65,7 +76,8 @@ const MAX_ATTACHMENTS = 6;
 const MAX_TOTAL_BASE64_BYTES = 14 * 1024 * 1024; // ~10.5 MB binary payload limit
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/=\r\n]+$/;
-const GEMINI_TIMEOUT_MS = 45_000;
+const GEMINI_TIMEOUT_MS = 38_000;
+const FALLBACK_ERROR_CODES = new Set(["SERVICE_UNAVAILABLE", "UPSTREAM_TIMEOUT", "RATE_LIMITED"]);
 
 export const AttachmentPayloadSchema = z.object({
   id: z.string().min(1).max(120),
@@ -503,51 +515,74 @@ function normalizeGeminiError(error: unknown): GeminiServiceError {
   );
 }
 
+function buildCandidateModelChain(primaryModel: string, allowFallback: boolean): string[] {
+  if (!allowFallback) return [primaryModel];
+  const chain = [primaryModel, ...RESILIENT_FALLBACK_MODELS];
+  return Array.from(new Set(chain));
+}
+
 export async function runMultimodalTriage(params: {
   apiKey: string;
   model: string;
   payload: AnalyzeRequestPayload;
-}): Promise<TriageReport> {
+  allowFallback?: boolean;
+}): Promise<{ report: TriageReport; usedModel: string }> {
   const ai = new GoogleGenAI({ apiKey: params.apiKey });
+  const candidates = buildCandidateModelChain(params.model, Boolean(params.allowFallback));
+  let lastError: GeminiServiceError | null = null;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: params.model,
-      contents: [
-        {
-          role: "user",
-          parts: buildMultimodalParts(params.payload),
+  for (let i = 0; i < candidates.length; i++) {
+    const candidateModel = candidates[i]!;
+    try {
+      const response = await ai.models.generateContent({
+        model: candidateModel,
+        contents: [
+          {
+            role: "user",
+            parts: buildMultimodalParts(params.payload),
+          },
+        ],
+        config: {
+          systemInstruction: buildTriageSystemInstruction(
+            params.payload.region,
+            params.payload.reportLanguage,
+          ),
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: TRIAGE_RESPONSE_SCHEMA,
+          abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
         },
-      ],
-      config: {
-        systemInstruction: buildTriageSystemInstruction(
-          params.payload.region,
-          params.payload.reportLanguage,
-        ),
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: TRIAGE_RESPONSE_SCHEMA,
-        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      },
-    });
+      });
 
-    const rawText = response.text?.trim();
-    if (!rawText) {
-      throw new GeminiServiceError("Gemini returned an empty response.", 502, "EMPTY_RESPONSE");
-    }
+      const rawText = response.text?.trim();
+      if (!rawText) {
+        throw new GeminiServiceError("Gemini returned an empty response.", 502, "EMPTY_RESPONSE");
+      }
 
-    const parsedJson = JSON.parse(rawText) as unknown;
-    return TriageReportSchema.parse(parsedJson);
-  } catch (error) {
-    if (error instanceof z.ZodError || error instanceof SyntaxError) {
-      throw new GeminiServiceError(
-        "Gemini returned malformed structured triage output. Retry or switch models.",
-        502,
-        "SCHEMA_VALIDATION_FAILED",
-      );
+      const parsedJson = JSON.parse(rawText) as unknown;
+      return {
+        report: TriageReportSchema.parse(parsedJson),
+        usedModel: candidateModel,
+      };
+    } catch (error) {
+      const normalized =
+        error instanceof z.ZodError || error instanceof SyntaxError
+          ? new GeminiServiceError(
+              "Gemini returned malformed structured triage output. Retry or switch models.",
+              502,
+              "SCHEMA_VALIDATION_FAILED",
+            )
+          : normalizeGeminiError(error);
+
+      lastError = normalized;
+      const canRetryNext = i < candidates.length - 1 && FALLBACK_ERROR_CODES.has(normalized.code);
+      if (!canRetryNext) {
+        throw normalized;
+      }
     }
-    throw normalizeGeminiError(error);
   }
+
+  throw lastError ?? new GeminiServiceError("Unable to complete Gemini analysis.", 502, "UPSTREAM_ERROR");
 }
 
 export async function runFollowUpUpdate(params: {
@@ -556,54 +591,71 @@ export async function runFollowUpUpdate(params: {
   originalReport: TriageReport;
   updateText: string;
   reportLanguage: ReportLanguage;
-}): Promise<FollowUpUpdatePayload> {
+  allowFallback?: boolean;
+}): Promise<{ update: FollowUpUpdatePayload; usedModel: string }> {
   const ai = new GoogleGenAI({ apiKey: params.apiKey });
+  const candidates = buildCandidateModelChain(params.model, Boolean(params.allowFallback));
+  let lastError: GeminiServiceError | null = null;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: params.model,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: [
-                `Original triage summary: ${params.originalReport.incidentTitle}`,
-                `Current urgency: ${params.originalReport.urgency}`,
-                `Confirmed facts: ${JSON.stringify(params.originalReport.confirmedFacts)}`,
-                `Previous information gaps: ${JSON.stringify(params.originalReport.informationGaps)}`,
-                `Requested response language: ${params.reportLanguage}`,
-                `New field update or responder question:\n${params.updateText}`,
-              ].join("\n\n"),
-            },
-          ],
+  for (let i = 0; i < candidates.length; i++) {
+    const candidateModel = candidates[i]!;
+    try {
+      const response = await ai.models.generateContent({
+        model: candidateModel,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: [
+                  `Original triage summary: ${params.originalReport.incidentTitle}`,
+                  `Current urgency: ${params.originalReport.urgency}`,
+                  `Confirmed facts: ${JSON.stringify(params.originalReport.confirmedFacts)}`,
+                  `Previous information gaps: ${JSON.stringify(params.originalReport.informationGaps)}`,
+                  `Requested response language: ${params.reportLanguage}`,
+                  `New field update or responder question:\n${params.updateText}`,
+                ].join("\n\n"),
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction:
+            "You are SankatSetu's follow-up responder coach. Update the situation calmly based strictly on the original report and the new update. Never invent phone numbers or street addresses. Keep dispatcher scripts concise in both English and Devanagari Hindi.",
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: FOLLOWUP_RESPONSE_SCHEMA,
+          abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
         },
-      ],
-      config: {
-        systemInstruction:
-          "You are SankatSetu's follow-up responder coach. Update the situation calmly based strictly on the original report and the new update. Never invent phone numbers or street addresses. Keep dispatcher scripts concise in both English and Devanagari Hindi.",
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: FOLLOWUP_RESPONSE_SCHEMA,
-        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      },
-    });
+      });
 
-    const rawText = response.text?.trim();
-    if (!rawText) {
-      throw new GeminiServiceError("Gemini returned an empty follow-up response.", 502, "EMPTY_RESPONSE");
-    }
+      const rawText = response.text?.trim();
+      if (!rawText) {
+        throw new GeminiServiceError("Gemini returned an empty follow-up response.", 502, "EMPTY_RESPONSE");
+      }
 
-    const parsedJson = JSON.parse(rawText) as unknown;
-    return FollowUpUpdateSchema.parse(parsedJson);
-  } catch (error) {
-    if (error instanceof z.ZodError || error instanceof SyntaxError) {
-      throw new GeminiServiceError(
-        "Gemini returned malformed follow-up output.",
-        502,
-        "SCHEMA_VALIDATION_FAILED",
-      );
+      const parsedJson = JSON.parse(rawText) as unknown;
+      return {
+        update: FollowUpUpdateSchema.parse(parsedJson),
+        usedModel: candidateModel,
+      };
+    } catch (error) {
+      const normalized =
+        error instanceof z.ZodError || error instanceof SyntaxError
+          ? new GeminiServiceError(
+              "Gemini returned malformed follow-up output.",
+              502,
+              "SCHEMA_VALIDATION_FAILED",
+            )
+          : normalizeGeminiError(error);
+
+      lastError = normalized;
+      const canRetryNext = i < candidates.length - 1 && FALLBACK_ERROR_CODES.has(normalized.code);
+      if (!canRetryNext) {
+        throw normalized;
+      }
     }
-    throw normalizeGeminiError(error);
   }
+
+  throw lastError ?? new GeminiServiceError("Unable to complete follow-up update.", 502, "UPSTREAM_ERROR");
 }

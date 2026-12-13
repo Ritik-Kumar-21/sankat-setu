@@ -3,8 +3,8 @@ import type { MediaAttachmentPayload } from "@/lib/types";
 export const MAX_IMAGE_FILES = 4;
 export const MAX_AUDIO_FILES = 2;
 export const MAX_SINGLE_FILE_BYTES = 8 * 1024 * 1024;
-const IMAGE_OPTIMIZE_THRESHOLD_BYTES = 1.8 * 1024 * 1024;
-const MAX_IMAGE_DIMENSION = 1600;
+const IMAGE_OPTIMIZE_THRESHOLD_BYTES = 350 * 1024;
+const MAX_IMAGE_DIMENSION = 1200;
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

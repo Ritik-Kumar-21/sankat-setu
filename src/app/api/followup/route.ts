@@ -5,6 +5,7 @@ import {
   parseBoundedJson,
 } from "@/lib/api-helpers";
 import {
+  DEFAULT_GEMINI_MODEL,
   FollowUpRequestSchema,
   resolveGeminiApiKey,
   resolveGeminiModel,
@@ -70,17 +71,19 @@ export async function POST(request: Request) {
   }
 
   const model = resolveGeminiModel(parsed.data.model);
+  const allowFallback = !parsed.data.model || model === DEFAULT_GEMINI_MODEL;
 
   try {
-    const update = await runFollowUpUpdate({
+    const { update, usedModel } = await runFollowUpUpdate({
       apiKey,
       model,
       originalReport: parsed.data.report,
       updateText: parsed.data.updateText,
       reportLanguage: parsed.data.reportLanguage,
+      allowFallback,
     });
 
-    return NextResponse.json({ update, model }, { status: 200 });
+    return NextResponse.json({ update, model: usedModel }, { status: 200 });
   } catch (error) {
     return handleRouteError(error, "Unexpected server error during follow-up update.");
   }

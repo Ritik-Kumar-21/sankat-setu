@@ -6,6 +6,7 @@ import {
 } from "@/lib/api-helpers";
 import {
   AnalyzeRequestSchema,
+  DEFAULT_GEMINI_MODEL,
   resolveGeminiApiKey,
   resolveGeminiModel,
   runMultimodalTriage,
@@ -71,12 +72,14 @@ export async function POST(request: Request) {
 
   const payload = parsed.data;
   const model = resolveGeminiModel(payload.model);
+  const allowFallback = !payload.model || model === DEFAULT_GEMINI_MODEL;
 
   try {
-    const report = await runMultimodalTriage({
+    const { report, usedModel } = await runMultimodalTriage({
       apiKey,
       model,
       payload,
+      allowFallback,
     });
 
     const matchedResources = matchVerifiedResources({
@@ -99,7 +102,7 @@ export async function POST(request: Request) {
       matchedResources,
       metadata: {
         mode: "live_gemini",
-        model,
+        model: usedModel,
         analyzedAt: new Date().toISOString(),
         inputSummary: {
           textChars: payload.text.trim().length,
