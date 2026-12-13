@@ -445,13 +445,20 @@ export function buildMultimodalParts(payload: AnalyzeRequestPayload): Part[] {
   return parts;
 }
 
+function redactSecrets(text: string): string {
+  return text.replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]");
+}
+
 function normalizeGeminiError(error: unknown): GeminiServiceError {
   if (error instanceof GeminiServiceError) {
     return error;
   }
 
-  const message = error instanceof Error ? error.message : "Unknown Gemini API error";
-  const lower = message.toLowerCase();
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const safeMessage = redactSecrets(rawMessage);
+  console.error("[SankatSetu Gemini Error]", safeMessage.slice(0, 500));
+
+  const lower = safeMessage.toLowerCase();
 
   if (lower.includes("api key") || lower.includes("permission_denied") || lower.includes("401") || lower.includes("403")) {
     return new GeminiServiceError(
@@ -469,14 +476,28 @@ function normalizeGeminiError(error: unknown): GeminiServiceError {
   }
   if (lower.includes("not found") || lower.includes("404") || lower.includes("unsupported model")) {
     return new GeminiServiceError(
-      "Selected Gemini model is unavailable for this API key. Try switching to gemini-4-hydrogen in settings.",
+      "Selected Gemini model is unavailable for this API key. Try switching to another model in settings.",
       400,
       "MODEL_UNAVAILABLE",
     );
   }
+  if (lower.includes("503") || lower.includes("unavailable") || lower.includes("overloaded")) {
+    return new GeminiServiceError(
+      "Gemini service is temporarily busy. Please retry in a few seconds.",
+      503,
+      "SERVICE_UNAVAILABLE",
+    );
+  }
+  if (lower.includes("timeout") || lower.includes("aborted")) {
+    return new GeminiServiceError(
+      "Gemini analysis timed out. Try compressing media or switching to a faster model.",
+      504,
+      "UPSTREAM_TIMEOUT",
+    );
+  }
 
   return new GeminiServiceError(
-    "Unable to complete Gemini analysis right now. Check connectivity and payload format.",
+    `Unable to complete Gemini analysis: ${safeMessage.slice(0, 180)}`,
     502,
     "UPSTREAM_ERROR",
   );

@@ -56,14 +56,14 @@ export async function POST(request: Request) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const pager = await ai.models.list({ config: { pageSize: 12 } });
+    const pager = await ai.models.list({ config: { pageSize: 50 } });
     const availableModels: string[] = [];
 
     for await (const model of pager) {
       if (model.name && model.name.includes("gemini")) {
         availableModels.push(model.name.replace(/^models\//, ""));
       }
-      if (availableModels.length >= 8) break;
+      if (availableModels.length >= 30) break;
     }
 
     return NextResponse.json({
