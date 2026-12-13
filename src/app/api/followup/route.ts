@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { handleRouteError, parseBoundedJson } from "@/lib/api-helpers";
+import {
+  assertSameOriginIfPresent,
+  handleRouteError,
+  parseBoundedJson,
+} from "@/lib/api-helpers";
 import {
   FollowUpRequestSchema,
   resolveGeminiApiKey,
@@ -14,6 +18,12 @@ const MAX_FOLLOWUP_BODY_BYTES = 512 * 1024;
 const FOLLOWUP_RATE_LIMIT = { windowMs: 60_000, maxRequests: 25 };
 
 export async function POST(request: Request) {
+  try {
+    assertSameOriginIfPresent(request);
+  } catch (error) {
+    return handleRouteError(error, "Forbidden request origin.");
+  }
+
   const clientId = getClientIdentifier(request);
   const limitCheck = checkRateLimit(`followup:${clientId}`, FOLLOWUP_RATE_LIMIT);
   if (!limitCheck.allowed) {

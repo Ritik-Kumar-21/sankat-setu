@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
+import { assertSameOriginIfPresent, handleRouteError } from "@/lib/api-helpers";
 import {
   DEFAULT_GEMINI_MODEL,
   SUPPORTED_GEMINI_MODELS,
@@ -25,6 +26,12 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  try {
+    assertSameOriginIfPresent(request);
+  } catch (error) {
+    return handleRouteError(error, "Forbidden request origin.");
+  }
+
   const clientId = getClientIdentifier(request);
   const limitCheck = checkRateLimit(`health:${clientId}`, HEALTH_CHECK_RATE_LIMIT);
   if (!limitCheck.allowed) {

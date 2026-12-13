@@ -29,21 +29,46 @@ export function ApiKeyModal({
     message: string;
   } | null>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
 
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     keyInputRef.current?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        return;
+      }
+
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus?.();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -106,7 +131,10 @@ export function ApiKeyModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-enter w-full max-w-lg rounded-[16px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 shadow-xl">
+      <div
+        ref={dialogRef}
+        className="animate-enter w-full max-w-lg rounded-[16px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 shadow-xl"
+      >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-primary)]">

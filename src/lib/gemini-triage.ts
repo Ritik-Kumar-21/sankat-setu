@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, type Part, type Schema } from "@google/genai";
 import { z } from "zod";
+import { sanitizeFilename } from "@/lib/api-helpers";
 import {
   FollowUpUpdateSchema,
   IncidentCategorySchema,
@@ -63,7 +64,7 @@ const GEMINI_TIMEOUT_MS = 45_000;
 
 export const AttachmentPayloadSchema = z.object({
   id: z.string().min(1).max(120),
-  name: z.string().min(1).max(200),
+  name: z.string().min(1).max(200).transform(sanitizeFilename),
   modality: z.enum(["image", "audio"]),
   mimeType: z.string().min(3).max(120),
   base64Data: z

@@ -124,14 +124,14 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ## Security, Accessibility & Engineering Rigor
 
 - **Security Hardening**:
-  - Strict HTTP security headers configured in `next.config.ts` (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and `Permissions-Policy` scoped to `microphone=(self)`).
-  - Bounded JSON body parsing (`parseBoundedJson`) rejecting payloads above `16 MB` before parsing (`413 Payload Too Large`), strict Base64 format validation on media attachments, `45s` `AbortSignal.timeout` on Gemini upstream calls, and sanitized `tel:` URIs (`sanitizeTelHref`).
+  - Strict HTTP security headers configured in `next.config.ts` (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-DNS-Prefetch-Control: off`, `Cache-Control: no-store` on `/api/*`, and `Permissions-Policy` scoped to `microphone=(self)`).
+  - Same-origin browser `Origin` verification (`assertSameOriginIfPresent` -> `403`), filename sanitization (`sanitizeFilename`), bounded JSON body parsing (`parseBoundedJson` rejecting payloads above `16 MB` before parsing with `413`), Base64 regex validation, `45s` `AbortSignal.timeout` on Gemini upstream calls, and sanitized `tel:` URIs (`sanitizeTelHref`).
   - Sliding-window in-memory rate limiting (`src/lib/rate-limit.ts`) returning standard `429` + `Retry-After` headers across `/api/analyze`, `/api/followup`, and `POST /api/health`.
-- **Accessibility (WCAG 2.1 AA)**:
-  - Color palette verified for >= 4.5:1 text contrast across all warm surfaces and semantic urgency badges.
-  - Full WAI-ARIA `tablist` / `tab` / `tabpanel` pattern with `ArrowLeft` / `ArrowRight` / `Home` / `End` keyboard navigation, `role="checkbox"` action items, `Escape`-dismissible modal with initial focus management, `aria-live="polite"` status announcements, skip-to-content link, and `prefers-reduced-motion` support.
+- **Accessibility (WCAG 2.1 AA — Verified 0 `axe-core` Violations)**:
+  - Color palette verified for >= 4.5:1 text contrast (`--text-muted: #5f574d`) across all warm surfaces and semantic urgency badges.
+  - Full WAI-ARIA `tablist` / `tab` / `tabpanel` pattern with `ArrowLeft` / `ArrowRight` / `Home` / `End` keyboard navigation, `role="checkbox"` action items, `Escape`-dismissible modal with `Tab` focus trap and focus restoration, `aria-live="polite"` status announcements, skip-to-content link, and `prefers-reduced-motion` support.
 - **Efficiency**:
-  - Client-side canvas downscaling (`optimizeImageBlob` in `src/lib/media-utils.ts`) compresses large smartphone photos (>1.8 MB) before Base64 transfer, `AbortController` cancels stale requests on reset/resubmit, and `useMemo` avoids recomputing report exports on checklist toggles.
+  - Client-side canvas downscaling (`optimizeImageBlob` in `src/lib/media-utils.ts`) compresses large smartphone photos (>1.8 MB) before Base64 transfer, `AbortController` cancels stale requests on reset/resubmit, immutable sample media caching headers, and `useMemo` avoids recomputing report exports on checklist toggles.
 
 ## Verification & Quality Checks
 

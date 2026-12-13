@@ -751,10 +751,10 @@ export function TriageDossier({
                       {res.phone && (
                         <a
                           href={sanitizeTelHref(res.phone)}
-                          aria-label={`Call ${res.name} at ${res.phone}`}
                           className="calm-transition shrink-0 rounded-[8px] bg-[#1f1b16] px-3 py-1.5 font-mono-tabular text-[14px] font-medium text-[#fdfbf7] hover:bg-[#352f28]"
                         >
                           {res.phone}
+                          <span className="sr-only"> — Call {res.name}</span>
                         </a>
                       )}
                     </div>
@@ -789,11 +789,11 @@ export function TriageDossier({
                       href={res.website}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Visit ${res.name} official site (opens in new tab)`}
                       className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
                     >
                       <span>{res.website.replace(/^https?:\/\//, "")}</span>
-                      <ExternalLink className="h-3 w-3" />
+                      <span className="sr-only"> — {res.name} (opens in new tab)</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                   </div>
 
@@ -936,7 +936,11 @@ export function TriageDossier({
               </div>
             </div>
 
-            <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-page)] p-4 font-mono-tabular text-[12px] leading-relaxed text-[var(--text-primary)]">
+            <pre
+              tabIndex={0}
+              aria-label="Shareable incident dispatch preview"
+              className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-page)] p-4 font-mono-tabular text-[12px] leading-relaxed text-[var(--text-primary)]"
+            >
               {whatsappPreview}
             </pre>
           </div>

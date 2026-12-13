@@ -14,6 +14,47 @@ export class RequestBodyError extends Error {
 }
 
 /**
+ * Verifies that browser-originated POST requests match the server's Host header.
+ * Requests without an Origin header (CLI, server calls, unit tests) are allowed.
+ */
+export function assertSameOriginIfPresent(request: Request): void {
+  const originHeader = request.headers.get("origin");
+  if (!originHeader) return;
+
+  let originHost: string;
+  try {
+    originHost = new URL(originHeader).host;
+  } catch {
+    throw new RequestBodyError("Invalid Origin header.", 403, "FORBIDDEN_ORIGIN");
+  }
+
+  const requestHost =
+    request.headers.get("host")?.trim() ||
+    (() => {
+      try {
+        return new URL(request.url).host;
+      } catch {
+        return "";
+      }
+    })();
+
+  if (!requestHost || originHost !== requestHost) {
+    throw new RequestBodyError("Cross-origin request rejected.", 403, "FORBIDDEN_ORIGIN");
+  }
+}
+
+/**
+ * Strips path separators and control characters from user-supplied attachment filenames.
+ */
+export function sanitizeFilename(name: string): string {
+  const cleaned = name
+    .replace(/[\\/\0\r\n\t<>:"|?*]+/g, "_")
+    .replace(/\.{2,}/g, ".")
+    .trim();
+  return (cleaned || "attachment").slice(0, 120);
+}
+
+/**
  * Safely parses a JSON request body while enforcing a hard byte limit before parsing.
  */
 export async function parseBoundedJson(

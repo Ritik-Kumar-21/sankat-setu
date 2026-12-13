@@ -216,7 +216,9 @@ describe("Accessibility & interactive UI behavior", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Verified resources/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/911 Emergency Dispatch/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "911 Emergency Dispatch" }),
+      ).toBeInTheDocument();
     });
 
     // Reset clears dossier back to empty state

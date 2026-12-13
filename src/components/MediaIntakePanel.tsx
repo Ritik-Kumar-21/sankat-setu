@@ -128,12 +128,19 @@ export function MediaIntakePanel({
       const added: MediaAttachmentPayload[] = [];
 
       for (const file of incoming) {
-        const isImage =
-          expectedModality === "image" || file.type.startsWith("image/");
-        const isAudio =
-          expectedModality === "audio" || file.type.startsWith("audio/");
+        const hasMime = file.type.trim().length > 0;
+        const isImage = hasMime
+          ? file.type.startsWith("image/")
+          : expectedModality === "image";
+        const isAudio = hasMime
+          ? file.type.startsWith("audio/")
+          : expectedModality === "audio";
 
-        if (!isImage && !isAudio) {
+        if (
+          (!isImage && !isAudio) ||
+          (expectedModality === "image" && !isImage) ||
+          (expectedModality === "audio" && !isAudio)
+        ) {
           setMediaNotice(`Unsupported file type: ${file.name}`);
           continue;
         }
@@ -378,6 +385,8 @@ export function MediaIntakePanel({
           id="incident-text-input"
           rows={3}
           value={text}
+          aria-invalid={Boolean(errorMessage)}
+          aria-describedby={errorMessage || mediaNotice ? "intake-error-alert" : undefined}
           onChange={(e) => {
             onTextChange(e.target.value);
             if (errorMessage) onClearError();
@@ -653,6 +662,7 @@ export function MediaIntakePanel({
 
       {(mediaNotice || errorMessage) && (
         <div
+          id="intake-error-alert"
           role="alert"
           className="mt-3 rounded-[10px] border border-[#b91c1c]/25 bg-[#fef2f2] px-3 py-2 text-[12px] leading-relaxed text-[#991b1b]"
         >

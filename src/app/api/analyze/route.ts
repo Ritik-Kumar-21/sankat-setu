@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { handleRouteError, parseBoundedJson } from "@/lib/api-helpers";
+import {
+  assertSameOriginIfPresent,
+  handleRouteError,
+  parseBoundedJson,
+} from "@/lib/api-helpers";
 import {
   AnalyzeRequestSchema,
   resolveGeminiApiKey,
@@ -16,6 +20,12 @@ const MAX_ANALYZE_BODY_BYTES = 16 * 1024 * 1024;
 const ANALYZE_RATE_LIMIT = { windowMs: 60_000, maxRequests: 20 };
 
 export async function POST(request: Request) {
+  try {
+    assertSameOriginIfPresent(request);
+  } catch (error) {
+    return handleRouteError(error, "Forbidden request origin.");
+  }
+
   const clientId = getClientIdentifier(request);
   const limitCheck = checkRateLimit(`analyze:${clientId}`, ANALYZE_RATE_LIMIT);
   if (!limitCheck.allowed) {
