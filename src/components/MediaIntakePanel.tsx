@@ -484,6 +484,8 @@ export function MediaIntakePanel({
               type="file"
               accept="image/png,image/jpeg,image/webp,image/gif"
               multiple
+              aria-label={copy.browseImages}
+              tabIndex={-1}
               className="hidden"
               onChange={(e) => {
                 if (e.target.files) {
@@ -497,6 +499,8 @@ export function MediaIntakePanel({
               type="file"
               accept="audio/*"
               multiple
+              aria-label={copy.browseAudio}
+              tabIndex={-1}
               className="hidden"
               onChange={(e) => {
                 if (e.target.files) {
