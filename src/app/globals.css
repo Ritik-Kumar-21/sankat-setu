@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #f7f4ee;
+  --bg-card: #fdfbf7;
+  --bg-raised: #efe9df;
+  --bg-subtle: #e7e0d4;
+  --border-hairline: rgba(31, 27, 22, 0.1);
+  --border-strong: rgba(31, 27, 22, 0.18);
+  --text-primary: #1f1b16;
+  --text-secondary: #5e554a;
+  --text-muted: #7b7266;
+  --accent: #b93815;
+  --accent-hover: #9f2e10;
+  --accent-soft: #fdf0ec;
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans), var(--font-devanagari), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.calm-transition {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-calm);
+}
+
+@keyframes enter-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: enter-rise 280ms var(--ease-calm) both;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-full {
+    width: 100% !important;
+    max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}

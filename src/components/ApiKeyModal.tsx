@@ -1,0 +1,223 @@
+"use client";
+
+import { useState } from "react";
+import { CheckCircle2, KeyRound, ShieldAlert, X } from "lucide-react";
+import { SUPPORTED_GEMINI_MODELS } from "@/lib/gemini-triage";
+
+interface ApiKeyModalProps {
+  open: boolean;
+  onClose: () => void;
+  sessionApiKey: string;
+  serverKeyConfigured: boolean;
+  selectedModel: string;
+  onSaveSettings: (params: { apiKey: string; model: string }) => void;
+}
+
+export function ApiKeyModal({
+  open,
+  onClose,
+  sessionApiKey,
+  serverKeyConfigured,
+  selectedModel,
+  onSaveSettings,
+}: ApiKeyModalProps) {
+  const [draftKey, setDraftKey] = useState(sessionApiKey);
+  const [draftModel, setDraftModel] = useState(selectedModel);
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  if (!open) return null;
+
+  async function handleTestConnection() {
+    setChecking(true);
+    setCheckResult(null);
+    try {
+      const response = await fetch("/api/health", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(draftKey.trim() ? { "x-gemini-api-key": draftKey.trim() } : {}),
+        },
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        availableModels?: string[];
+        error?: string;
+      };
+      if (response.ok && data.ok) {
+        const list = data.availableModels?.slice(0, 4).join(", ") || "Connected";
+        setCheckResult({
+          ok: true,
+          message: `Verified with Gemini API (${list})`,
+        });
+      } else {
+        setCheckResult({
+          ok: false,
+          message: data.error ?? "Unable to validate key.",
+        });
+      }
+    } catch {
+      setCheckResult({
+        ok: false,
+        message: "Network error while checking Gemini API.",
+      });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    onSaveSettings({
+      apiKey: draftKey.trim(),
+      model: draftModel,
+    });
+    onClose();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1f1b16]/45 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="gemini-settings-title"
+    >
+      <div className="animate-enter w-full max-w-lg rounded-[16px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-primary)]">
+              <KeyRound className="h-4 w-4" strokeWidth={1.5} />
+            </div>
+            <div>
+              <h2
+                id="gemini-settings-title"
+                className="text-[16px] font-semibold text-[var(--text-primary)]"
+              >
+                Gemini API configuration
+              </h2>
+              <p className="text-[13px] text-[var(--text-secondary)]">
+                Configure live multimodal model and optional session key
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="calm-transition rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSave} className="mt-5 space-y-4">
+          <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-raised)]/65 p-3 text-[13px]">
+            <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+              {serverKeyConfigured ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4 text-[#16a34a]" strokeWidth={1.5} />
+                  <span>Server environment GEMINI_API_KEY is configured</span>
+                </>
+              ) : (
+                <>
+                  <ShieldAlert className="h-4 w-4 text-[#b45309]" strokeWidth={1.5} />
+                  <span>No server GEMINI_API_KEY found in .env.local</span>
+                </>
+              )}
+            </div>
+            <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              Session keys stay in browser sessionStorage only and are forwarded directly to the local Next.js API route without disk persistence.
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="gemini-session-key"
+              className="block text-[13px] font-medium text-[var(--text-primary)]"
+            >
+              Session Gemini API key (optional if set in .env.local)
+            </label>
+            <input
+              id="gemini-session-key"
+              type="password"
+              value={draftKey}
+              onChange={(e) => setDraftKey(e.target.value)}
+              placeholder="AIza..."
+              autoComplete="off"
+              className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-white px-3 py-2 font-mono-tabular text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="gemini-model-select"
+              className="block text-[13px] font-medium text-[var(--text-primary)]"
+            >
+              Gemini model
+            </label>
+            <select
+              id="gemini-model-select"
+              value={draftModel}
+              onChange={(e) => setDraftModel(e.target.value)}
+              className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-white px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              {SUPPORTED_GEMINI_MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.id}) — {m.note}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {checkResult && (
+            <div
+              className={`rounded-[8px] border px-3 py-2 text-[13px] ${
+                checkResult.ok
+                  ? "border-[#16a34a]/25 bg-[#f0fdf4] text-[#166534]"
+                  : "border-[#dc2626]/25 bg-[#fef2f2] text-[#991b1b]"
+              }`}
+            >
+              {checkResult.message}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="button"
+              onClick={handleTestConnection}
+              disabled={checking || (!draftKey.trim() && !serverKeyConfigured)}
+              className="calm-transition rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-raised)] px-3.5 py-2 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {checking ? "Testing connection..." : "Verify key with Gemini"}
+            </button>
+
+            <div className="flex items-center gap-2">
+              {sessionApiKey && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftKey("");
+                    onSaveSettings({ apiKey: "", model: draftModel });
+                    onClose();
+                  }}
+                  className="calm-transition rounded-[8px] px-3 py-2 text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-raised)]"
+                >
+                  Clear key
+                </button>
+              )}
+              <button
+                type="submit"
+                className="calm-transition rounded-[8px] bg-[#1f1b16] px-4 py-2 text-[13px] font-medium text-[#fdfbf7] hover:bg-[#352f28]"
+              >
+                Save settings
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
