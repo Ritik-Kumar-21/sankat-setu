@@ -87,7 +87,7 @@ Actionable Triage Dossier + Verified Contacts + Shareable Exports
 ### Installation & Local Development
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Ritik-Kumar-21/sankat-setu.git
 cd sankat-setu
 npm install
 cp .env.example .env.local
