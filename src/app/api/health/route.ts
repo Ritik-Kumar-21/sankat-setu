@@ -12,14 +12,16 @@ import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 const HEALTH_CHECK_RATE_LIMIT = { windowMs: 60_000, maxRequests: 30 };
 
 export async function GET(request: Request) {
+  const rawHeader = request.headers.get("x-gemini-api-key")?.trim() ?? "";
+  const hasHeaderKey =
+    rawHeader.length >= 20 && rawHeader.length <= 200 && !/\s/.test(rawHeader);
   const serverKey = resolveGeminiApiKey(null);
-  const headerKey = resolveGeminiApiKey(request.headers.get("x-gemini-api-key"));
-  const configured = Boolean(serverKey || headerKey);
+  const configured = Boolean(serverKey || hasHeaderKey);
 
   return NextResponse.json({
     status: "ok",
     geminiConfigured: configured,
-    keySource: headerKey ? "session_header" : serverKey ? "server_env" : "none",
+    keySource: hasHeaderKey ? "session_header" : serverKey ? "server_env" : "none",
     defaultModel: resolveGeminiModel(DEFAULT_GEMINI_MODEL),
     supportedModels: SUPPORTED_GEMINI_MODELS,
   });

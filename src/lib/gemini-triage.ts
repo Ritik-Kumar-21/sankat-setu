@@ -24,14 +24,19 @@ export const SUPPORTED_GEMINI_MODELS = [
     note: "Fast multimodal default for text, images, and audio",
   },
   {
-    id: "gemini-4-neon",
-    label: "Gemini 4 Neon",
-    note: "High-precision multi-step triage reasoning",
+    id: "gemini-2.5-flash",
+    label: "Gemini 2.5 Flash",
+    note: "Stable Google AI Studio multimodal workhorse",
   },
   {
-    id: "gemini-4-carbon",
-    label: "Gemini 4 Carbon",
-    note: "Maximum reasoning depth for complex incidents",
+    id: "gemini-2.5-pro",
+    label: "Gemini 2.5 Pro",
+    note: "Deep reasoning for complex multi-source emergencies",
+  },
+  {
+    id: "gemini-3.1-flash-lite",
+    label: "Gemini 3.1 Flash Lite",
+    note: "Low-latency lightweight triage",
   },
 ] as const;
 

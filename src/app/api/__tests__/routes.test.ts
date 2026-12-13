@@ -222,6 +222,18 @@ describe("API routes with mocked Gemini SDK", () => {
     expect(getJson.geminiConfigured).toBe(true);
     expect(getJson.keySource).toBe("session_header");
 
+    const prevKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = VALID_API_KEY;
+    try {
+      const envRes = await healthGet(new Request("http://localhost/api/health"));
+      const envJson = (await envRes.json()) as { geminiConfigured: boolean; keySource: string };
+      expect(envJson.geminiConfigured).toBe(true);
+      expect(envJson.keySource).toBe("server_env");
+    } finally {
+      if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevKey;
+    }
+
     listModelsMock.mockResolvedValueOnce({
       async *[Symbol.asyncIterator]() {
         yield { name: "models/gemini-4-hydrogen" };
