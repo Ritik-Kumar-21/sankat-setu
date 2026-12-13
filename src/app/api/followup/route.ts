@@ -1,9 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  guardPostRequest,
-  handleRouteError,
-  parseBoundedJson,
-} from "@/lib/api-helpers";
+import { handleRouteError, prepareAuthorizedPostRoute } from "@/lib/api-helpers";
 import {
   DEFAULT_GEMINI_MODEL,
   FollowUpRequestSchema,
@@ -18,49 +14,30 @@ const MAX_FOLLOWUP_BODY_BYTES = 512 * 1024;
 const FOLLOWUP_RATE_LIMIT = { windowMs: 60_000, maxRequests: 25 };
 
 export async function POST(request: Request) {
-  const rejected = guardPostRequest(request, "followup", FOLLOWUP_RATE_LIMIT);
-  if (rejected) return rejected;
+  const prep = await prepareAuthorizedPostRoute({
+    request,
+    bucketPrefix: "followup",
+    rateLimit: FOLLOWUP_RATE_LIMIT,
+    maxBodyBytes: MAX_FOLLOWUP_BODY_BYTES,
+    schema: FollowUpRequestSchema,
+    validationFallback: "Invalid follow-up request.",
+    missingKeyMessage:
+      "Live follow-up coaching requires a Gemini API key in .env.local or session settings.",
+    resolveApiKey: resolveGeminiApiKey,
+    resolveModel: resolveGeminiModel,
+    defaultModel: DEFAULT_GEMINI_MODEL,
+  });
+  if (!prep.ok) return prep.response;
 
-  let body: unknown;
-  try {
-    body = await parseBoundedJson(request, MAX_FOLLOWUP_BODY_BYTES);
-  } catch (error) {
-    return handleRouteError(error, "Invalid request body.");
-  }
-
-  const parsed = FollowUpRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      {
-        error: parsed.error.issues[0]?.message ?? "Invalid follow-up request.",
-        code: "VALIDATION_ERROR",
-      },
-      { status: 400 },
-    );
-  }
-
-  const apiKey = resolveGeminiApiKey(request.headers.get("x-gemini-api-key"));
-  if (!apiKey) {
-    return NextResponse.json(
-      {
-        error:
-          "Live follow-up coaching requires a Gemini API key in .env.local or session settings.",
-        code: "MISSING_API_KEY",
-      },
-      { status: 401 },
-    );
-  }
-
-  const model = resolveGeminiModel(parsed.data.model);
-  const allowFallback = !parsed.data.model || model === DEFAULT_GEMINI_MODEL;
+  const { payload, apiKey, model, allowFallback } = prep;
 
   try {
     const { update, usedModel } = await runFollowUpUpdate({
       apiKey,
       model,
-      originalReport: parsed.data.report,
-      updateText: parsed.data.updateText,
-      reportLanguage: parsed.data.reportLanguage,
+      originalReport: payload.report,
+      updateText: payload.updateText,
+      reportLanguage: payload.reportLanguage,
       allowFallback,
     });
 

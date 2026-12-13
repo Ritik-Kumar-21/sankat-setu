@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { z } from "zod";
 import { GeminiServiceError, RequestBodyError, sanitizeTelHref } from "@/lib/errors";
 import {
   checkRateLimit,
@@ -246,4 +247,68 @@ export function handleRouteError(error: unknown, fallbackMessage: string): NextR
     { error: fallbackMessage, code: "INTERNAL_ERROR" },
     { status: 500 },
   );
+}
+
+/**
+ * Shared guard -> bounded JSON parse -> Zod schema validation -> API key resolution pipeline
+ * for authenticated Gemini POST endpoints.
+ */
+export async function prepareAuthorizedPostRoute<T extends { model?: string }>(params: {
+  request: Request;
+  bucketPrefix: string;
+  rateLimit: RateLimitConfig;
+  maxBodyBytes: number;
+  schema: z.ZodType<T>;
+  validationFallback: string;
+  missingKeyMessage: string;
+  resolveApiKey: (headerValue?: string | null) => string | null;
+  resolveModel: (requestedModel?: string | null) => string;
+  defaultModel: string;
+}): Promise<
+  | { ok: true; payload: T; apiKey: string; model: string; allowFallback: boolean }
+  | { ok: false; response: NextResponse }
+> {
+  const rejected = guardPostRequest(params.request, params.bucketPrefix, params.rateLimit);
+  if (rejected) return { ok: false, response: rejected };
+
+  let body: unknown;
+  try {
+    body = await parseBoundedJson(params.request, params.maxBodyBytes);
+  } catch (error) {
+    return { ok: false, response: handleRouteError(error, "Invalid request body.") };
+  }
+
+  const parsed = params.schema.safeParse(body);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0]?.message ?? params.validationFallback;
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: firstIssue, code: "VALIDATION_ERROR" },
+        { status: 400 },
+      ),
+    };
+  }
+
+  const apiKey = params.resolveApiKey(params.request.headers.get("x-gemini-api-key"));
+  if (!apiKey) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: params.missingKeyMessage, code: "MISSING_API_KEY" },
+        { status: 401 },
+      ),
+    };
+  }
+
+  const model = params.resolveModel(parsed.data.model);
+  const allowFallback = !parsed.data.model || model === params.defaultModel;
+
+  return {
+    ok: true,
+    payload: parsed.data,
+    apiKey,
+    model,
+    allowFallback,
+  };
 }

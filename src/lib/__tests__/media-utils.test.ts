@@ -80,4 +80,37 @@ describe("media-utils", () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it("downscales oversized PNG images via canvas into compressed JPEG when smaller", async () => {
+    const bigPng = new File([new Uint8Array(1000 * 1024).fill(1)], "screen.png", {
+      type: "image/png",
+    });
+    const closeBitmap = vi.fn();
+    Object.defineProperty(globalThis, "createImageBitmap", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue({ width: 2400, height: 1600, close: closeBitmap }),
+    });
+    const fillRect = vi.fn();
+    const drawImage = vi.fn();
+    const ctxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({ fillStyle: "", fillRect, drawImage } as unknown as CanvasRenderingContext2D);
+    const toBlobSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation((cb, mime) => {
+        cb(new Blob([new Uint8Array(120 * 1024)], { type: mime || "image/jpeg" }));
+      });
+
+    try {
+      const optimized = await fileToAttachment(bigPng, "image");
+      expect(optimized.mimeType).toBe("image/jpeg");
+      expect(optimized.sizeBytes).toBe(120 * 1024);
+      expect(closeBitmap).toHaveBeenCalledTimes(1);
+      expect(drawImage).toHaveBeenCalled();
+    } finally {
+      ctxSpy.mockRestore();
+      toBlobSpy.mockRestore();
+      delete (globalThis as Record<string, unknown>).createImageBitmap;
+    }
+  });
 });

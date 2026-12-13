@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   RequestBodyError,
   assertSameOriginIfPresent,
   parseBoundedJson,
+  prepareAuthorizedPostRoute,
   sanitizeFilename,
   sanitizeUserText,
   verifyMediaMagicBytes,
 } from "@/lib/api-helpers";
+import { resetRateLimitStore } from "@/lib/rate-limit";
 
 describe("api-helpers security guards", () => {
   it("validates Origin and Sec-Fetch-Site headers against cross-origin requests", () => {
@@ -104,5 +107,65 @@ describe("api-helpers security guards", () => {
       statusCode: 400,
       code: "INVALID_JSON",
     });
+  });
+
+  it("validates requests uniformly through prepareAuthorizedPostRoute", async () => {
+    resetRateLimitStore();
+    const TestSchema = z.object({ text: z.string().min(2), model: z.string().optional() });
+    const baseOpts = {
+      bucketPrefix: "unit-prep",
+      rateLimit: { windowMs: 60_000, maxRequests: 10 },
+      maxBodyBytes: 4096,
+      schema: TestSchema,
+      validationFallback: "Bad payload",
+      missingKeyMessage: "Key missing",
+      resolveApiKey: (h?: string | null) => (h && h.length >= 10 ? h : null),
+      resolveModel: (m?: string | null) => m?.trim() || "gemini-3.1-flash-lite",
+      defaultModel: "gemini-3.1-flash-lite",
+    };
+
+    const crossSite = await prepareAuthorizedPostRoute({
+      ...baseOpts,
+      request: new Request("http://localhost/api/test", {
+        method: "POST",
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+    });
+    expect(crossSite.ok).toBe(false);
+    if (!crossSite.ok) expect(crossSite.response.status).toBe(403);
+
+    const invalid = await prepareAuthorizedPostRoute({
+      ...baseOpts,
+      request: new Request("http://localhost/api/test", {
+        method: "POST",
+        body: JSON.stringify({ text: "" }),
+      }),
+    });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) expect(invalid.response.status).toBe(400);
+
+    const noKey = await prepareAuthorizedPostRoute({
+      ...baseOpts,
+      request: new Request("http://localhost/api/test", {
+        method: "POST",
+        body: JSON.stringify({ text: "Flood alert" }),
+      }),
+    });
+    expect(noKey.ok).toBe(false);
+    if (!noKey.ok) expect(noKey.response.status).toBe(401);
+
+    const valid = await prepareAuthorizedPostRoute({
+      ...baseOpts,
+      request: new Request("http://localhost/api/test", {
+        method: "POST",
+        headers: { "x-gemini-api-key": "AIzaValidKey12345" },
+        body: JSON.stringify({ text: "Flood alert" }),
+      }),
+    });
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.allowFallback).toBe(true);
+      expect(valid.model).toBe("gemini-3.1-flash-lite");
+    }
   });
 });

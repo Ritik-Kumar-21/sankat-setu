@@ -24,8 +24,11 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
             {copy.observedEvidence}
           </h3>
           <ul className="mt-3 space-y-3">
-            {report.confirmedFacts.map((fact, idx) => (
-              <li key={idx} className="rounded-[8px] border border-[#16a34a]/20 bg-white p-3">
+            {report.confirmedFacts.map((fact) => (
+              <li
+                key={`fact-${fact.source}-${fact.statement}`}
+                className="rounded-[8px] border border-[#16a34a]/20 bg-white p-3"
+              >
                 <span className="inline-block rounded-[4px] bg-[#f0fdf4] px-1.5 py-0.5 font-mono-tabular text-[11px] font-medium text-[#166534]">
                   {fact.source}
                 </span>
@@ -46,8 +49,11 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
             {copy.inferredRisks}
           </h3>
           <ul className="mt-3 space-y-3">
-            {report.aiInferredRisks.map((item, idx) => (
-              <li key={idx} className="rounded-[8px] border border-[#b45309]/20 bg-white p-3">
+            {report.aiInferredRisks.map((item) => (
+              <li
+                key={`risk-${item.severity}-${item.risk}`}
+                className="rounded-[8px] border border-[#b45309]/20 bg-white p-3"
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium ${URGENCY_STYLES[item.severity]}`}
@@ -79,9 +85,9 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
             {copy.audioTranscripts}
           </h3>
           <div className="mt-3 space-y-3">
-            {report.audioTranscripts.map((t, idx) => (
+            {report.audioTranscripts.map((t) => (
               <div
-                key={idx}
+                key={`audio-${t.attachmentIndex}-${t.originalTranscript}`}
                 className="rounded-[10px] border border-[var(--border-hairline)] bg-white p-3.5"
               >
                 <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
@@ -109,9 +115,9 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
             {copy.visualObservations}
           </h3>
           <div className="mt-3 space-y-3">
-            {report.visualObservations.map((v, idx) => (
+            {report.visualObservations.map((v) => (
               <div
-                key={idx}
+                key={`visual-${v.attachmentIndex}-${v.summary}`}
                 className="rounded-[10px] border border-[var(--border-hairline)] bg-white p-3.5"
               >
                 <p className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
@@ -121,8 +127,8 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
                   {v.summary}
                 </p>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-[12px] text-[var(--text-secondary)]">
-                  {v.observableIndicators.map((ind, i) => (
-                    <li key={i}>{ind}</li>
+                  {v.observableIndicators.map((ind) => (
+                    <li key={ind}>{ind}</li>
                   ))}
                 </ul>
                 <p className="mt-2.5 rounded-[6px] bg-[var(--bg-raised)] px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)]">
@@ -144,8 +150,8 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
             {copy.infoGaps}
           </h3>
           <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-[13px] text-[var(--text-secondary)]">
-            {report.informationGaps.map((gap, idx) => (
-              <li key={idx}>{gap}</li>
+            {report.informationGaps.map((gap) => (
+              <li key={gap}>{gap}</li>
             ))}
           </ul>
         </div>

@@ -202,9 +202,9 @@ export function DossierFollowupTab({
           </p>
           {followUpResult.newImmediateSteps.length > 0 && (
             <ul className="space-y-2">
-              {followUpResult.newImmediateSteps.map((s, idx) => (
+              {followUpResult.newImmediateSteps.map((s) => (
                 <li
-                  key={idx}
+                  key={`step-${s.title}`}
                   className="rounded-[8px] border border-[var(--border-hairline)] bg-white p-3 text-[12px]"
                 >
                   <p className="font-semibold text-[var(--text-primary)]">{s.title}</p>
@@ -217,8 +217,8 @@ export function DossierFollowupTab({
             <div className="rounded-[8px] border border-[#b45309]/25 bg-[#fffbeb]/70 p-3 text-[12px]">
               <p className="font-medium text-[#92400e]">{copy.followupStillUnverifiedLabel}:</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[#78350f]">
-                {followUpResult.stillUnverified.map((item, idx) => (
-                  <li key={idx}>{item}</li>
+                {followUpResult.stillUnverified.map((item) => (
+                  <li key={item}>{item}</li>
                 ))}
               </ul>
             </div>

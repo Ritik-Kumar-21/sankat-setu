@@ -3,7 +3,13 @@ import { Building2, ExternalLink, ShieldCheck } from "lucide-react";
 import { VERIFIED_RESOURCES } from "@/data/verified-resources";
 import { sanitizeTelHref } from "@/lib/errors";
 import { UI_COPY, getLocalizedResourceTag } from "@/lib/i18n";
-import type { MatchedResource, RegionCode, UiLocale } from "@/lib/types";
+import type { MatchedResource, RegionCode, ResourceType, UiLocale } from "@/lib/types";
+
+const RESOURCE_TYPE_LABELS: Record<ResourceType, { en: string; hi: string }> = {
+  statutory_helpline: { en: "Statutory Helpline", hi: "वैधानिक हेल्पलाइन" },
+  government_portal: { en: "Official Portal", hi: "आधिकारिक पोर्टल" },
+  verified_ngo: { en: "Verified NGO", hi: "सत्यापित संस्था" },
+};
 
 interface DossierResourcesTabProps {
   uiLocale: UiLocale;
@@ -46,9 +52,9 @@ export function DossierResourcesTab({
             {copy.authorityRolesTitle}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {authorityRoles.map((role, idx) => (
+            {authorityRoles.map((role) => (
               <span
-                key={idx}
+                key={role}
                 className="rounded-[6px] border border-[var(--border-hairline)] bg-white px-2 py-0.5 text-[12px] text-[var(--text-secondary)]"
               >
                 {role}
@@ -69,19 +75,7 @@ export function DossierResourcesTab({
                 <div>
                   <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16a34a]/25 bg-[#f0fdf4] px-1.5 py-0.5 text-[11px] font-medium text-[#166534]">
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                    <span>
-                      {res.type === "statutory_helpline"
-                        ? uiLocale === "hi"
-                          ? "वैधानिक हेल्पलाइन"
-                          : "Statutory Helpline"
-                        : res.type === "government_portal"
-                          ? uiLocale === "hi"
-                            ? "आधिकारिक पोर्टल"
-                            : "Official Portal"
-                          : uiLocale === "hi"
-                            ? "सत्यापित संस्था"
-                            : "Verified NGO"}
-                    </span>
+                    <span>{RESOURCE_TYPE_LABELS[res.type][uiLocale]}</span>
                   </span>
                   <h4 className="mt-2 text-[14px] font-semibold text-[var(--text-primary)]">
                     {uiLocale === "hi" ? res.nameHi : res.name}

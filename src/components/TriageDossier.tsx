@@ -61,6 +61,24 @@ interface TriageDossierProps {
   onOpenSettings: () => void;
 }
 
+const URGENCY_BANNER_CONFIG: Partial<
+  Record<
+    "CRITICAL" | "HIGH",
+    { className: string; en: string; hi: string }
+  >
+> = {
+  CRITICAL: {
+    className: "border-[#b91c1c]/20 bg-[#fef2f2] text-[#991b1b]",
+    en: "Critical priority: AI triage does not replace professional emergency responders. Call 112 (India), 911 (US), or local statutory emergency dispatch immediately.",
+    hi: "गंभीर आपातकाल: AI विश्लेषण आधिकारिक मदद का विकल्प नहीं है। तुरंत 112 या स्थानीय आपात सेवा पर कॉल करें।",
+  },
+  HIGH: {
+    className: "border-[#b45309]/20 bg-[#fffbeb] text-[#92400e]",
+    en: "High priority: AI suggestions do not replace professional responders. Contact verified statutory authorities promptly and verify local hazards on site.",
+    hi: "उच्च प्राथमिकता: AI सुझाव पेशेवर आपात सेवाओं का विकल्प नहीं हैं। कृपया नीचे दिए गए सत्यापित नंबरों पर शीघ्र संपर्क करें।",
+  },
+};
+
 export function TriageDossier({
   uiLocale,
   region,
@@ -240,26 +258,19 @@ export function TriageDossier({
         </div>
       )}
 
-      {(report.urgency === "CRITICAL" || report.urgency === "HIGH") && (
-        <div
-          className={`no-print flex items-center gap-2.5 border-b px-5 py-2.5 text-[12px] font-medium ${
-            report.urgency === "CRITICAL"
-              ? "border-[#b91c1c]/20 bg-[#fef2f2] text-[#991b1b]"
-              : "border-[#b45309]/20 bg-[#fffbeb] text-[#92400e]"
-          }`}
-        >
-          <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          <span>
-            {report.urgency === "CRITICAL"
-              ? uiLocale === "hi"
-                ? "गंभीर आपातकाल: AI विश्लेषण आधिकारिक मदद का विकल्प नहीं है। तुरंत 112 या स्थानीय आपात सेवा पर कॉल करें।"
-                : "Critical priority: AI triage does not replace professional emergency responders. Call 112 (India), 911 (US), or local statutory emergency dispatch immediately."
-              : uiLocale === "hi"
-                ? "उच्च प्राथमिकता: AI सुझाव पेशेवर आपात सेवाओं का विकल्प नहीं हैं। कृपया नीचे दिए गए सत्यापित नंबरों पर शीघ्र संपर्क करें।"
-                : "High priority: AI suggestions do not replace professional responders. Contact verified statutory authorities promptly and verify local hazards on site."}
-          </span>
-        </div>
-      )}
+      {(() => {
+        const banner =
+          report.urgency === "CRITICAL" || report.urgency === "HIGH"
+            ? URGENCY_BANNER_CONFIG[report.urgency]
+            : undefined;
+        if (!banner) return null;
+        return (
+          <div className={`no-print flex items-center gap-2.5 border-b px-5 py-2.5 text-[12px] font-medium ${banner.className}`}>
+            <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{banner[uiLocale]}</span>
+          </div>
+        );
+      })()}
 
       {/* Incident Header Banner */}
       <div className="border-b border-[var(--border-hairline)] p-5 sm:p-6">

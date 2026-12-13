@@ -1,9 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AudioLines,
   ImagePlus,
   Loader2,
   MapPin,
@@ -11,21 +9,18 @@ import {
   RotateCcw,
   Send,
   Square,
-  Trash2,
   Upload,
-  X,
-  ZoomIn,
 } from "lucide-react";
+import { AttachmentList } from "@/components/intake/AttachmentList";
+import { MediaLightboxModal } from "@/components/intake/MediaLightboxModal";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { UI_COPY } from "@/lib/i18n";
 import {
   MAX_AUDIO_FILES,
   MAX_IMAGE_FILES,
   fileToAttachment,
-  formatBytes,
   formatDuration,
   inferSupportedMimeFromFile,
-  isSafeDataImageMime,
 } from "@/lib/media-utils";
 import { SAMPLE_SCENARIOS } from "@/lib/sample-scenarios";
 import type { MediaAttachmentPayload, ReportLanguage, UiLocale } from "@/lib/types";
@@ -70,8 +65,6 @@ export function MediaIntakePanel({
   const copy = UI_COPY[uiLocale];
   const imageInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
-  const lightboxDialogRef = useRef<HTMLDivElement>(null);
-  const lightboxCloseBtnRef = useRef<HTMLButtonElement>(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
@@ -94,20 +87,14 @@ export function MediaIntakePanel({
       const incoming = Array.from(files);
       if (incoming.length === 0) return;
 
-      let currentImages = attachments.filter((a) => a.modality === "image").length;
-      let currentAudio = attachments.filter((a) => a.modality === "audio").length;
+      let currentImages = imageAttachments.length;
+      let currentAudio = audioAttachments.length;
       const added: MediaAttachmentPayload[] = [];
 
       for (const file of incoming) {
         const detected = inferSupportedMimeFromFile(file);
-        const isImage = detected?.modality === "image";
-        const isAudio = detected?.modality === "audio";
-
-        if (
-          !detected ||
-          (expectedModality === "image" && !isImage) ||
-          (expectedModality === "audio" && !isAudio)
-        ) {
+        const matchesModality = !expectedModality || detected?.modality === expectedModality;
+        if (!detected || !matchesModality) {
           setMediaNotice(
             uiLocale === "hi"
               ? `असमर्थित फ़ाइल प्रकार: ${file.name}`
@@ -116,7 +103,7 @@ export function MediaIntakePanel({
           continue;
         }
 
-        if (isImage) {
+        if (detected.modality === "image") {
           if (currentImages >= MAX_IMAGE_FILES) {
             setMediaNotice(`Maximum ${MAX_IMAGE_FILES} images allowed per report.`);
             continue;
@@ -145,7 +132,14 @@ export function MediaIntakePanel({
         onAttachmentsChange([...attachments, ...added]);
       }
     },
-    [attachments, onAttachmentsChange, onClearError, uiLocale],
+    [
+      attachments,
+      audioAttachments.length,
+      imageAttachments.length,
+      onAttachmentsChange,
+      onClearError,
+      uiLocale,
+    ],
   );
 
   const handleRecordedFile = useCallback(
@@ -191,47 +185,15 @@ export function MediaIntakePanel({
     return () => window.removeEventListener("paste", handlePaste);
   }, [handleAddFiles]);
 
-  useEffect(() => {
-    if (!lightboxImage) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    lightboxCloseBtnRef.current?.focus();
+  const handleRemoveAttachment = useCallback(
+    (id: string) => {
+      onAttachmentsChange(attachments.filter((item) => item.id !== id));
+    },
+    [attachments, onAttachmentsChange],
+  );
 
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setLightboxImage(null);
-        return;
-      }
-      if (e.key === "Tab" && lightboxDialogRef.current) {
-        const focusable = Array.from(
-          lightboxDialogRef.current.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          ),
-        );
-        if (focusable.length === 0) return;
-        const first = focusable[0]!;
-        const last = focusable[focusable.length - 1]!;
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      previouslyFocused?.focus?.();
-    };
-  }, [lightboxImage]);
-
-  function removeAttachment(id: string) {
-    onAttachmentsChange(attachments.filter((item) => item.id !== id));
-  }
-
-  const canSubmit = (text.trim().length > 0 || attachments.length > 0) && !isAnalyzing && !isRecording;
+  const canSubmit =
+    (text.trim().length > 0 || attachments.length > 0) && !isAnalyzing && !isRecording;
 
   return (
     <section
@@ -495,97 +457,13 @@ export function MediaIntakePanel({
           )}
         </div>
 
-        {/* Attached Images */}
-        {imageAttachments.length > 0 && (
-          <div className="mt-3 grid grid-cols-2 gap-2.5">
-            {imageAttachments.map((img) => (
-              <div
-                key={img.id}
-                className="group relative overflow-hidden rounded-[10px] border border-[var(--border-hairline)] bg-white"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLightboxImage(img)}
-                  aria-label={`Inspect ${img.name}`}
-                  className="relative block w-full text-left"
-                >
-                  {isSafeDataImageMime(img.mimeType) && (
-                    <Image
-                      src={`data:${img.mimeType};base64,${img.base64Data}`}
-                      alt={img.name}
-                      width={320}
-                      height={160}
-                      unoptimized
-                      className="h-24 w-full object-cover"
-                    />
-                  )}
-                  <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-[6px] bg-[#1f1b16]/70 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                </button>
-                <div className="flex items-center justify-between gap-1 px-2.5 py-1.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-[11px] font-medium text-[var(--text-primary)]">
-                      {img.name}
-                    </p>
-                    <p className="font-mono-tabular text-[10px] text-[var(--text-muted)]">
-                      {formatBytes(img.sizeBytes)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(img.id)}
-                    aria-label={`Remove ${img.name}`}
-                    className="calm-transition inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-[6px] p-1.5 text-[var(--text-muted)] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Attached Audio */}
-        {audioAttachments.length > 0 && (
-          <div className="mt-2.5 space-y-2">
-            {audioAttachments.map((clip) => (
-              <div
-                key={clip.id}
-                className="rounded-[10px] border border-[var(--border-hairline)] bg-white p-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <AudioLines
-                      className="h-4 w-4 shrink-0 text-[var(--accent)]"
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">
-                      {clip.name}
-                    </span>
-                    <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                      {formatBytes(clip.sizeBytes)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(clip.id)}
-                    aria-label={`Remove ${clip.name}`}
-                    className="calm-transition inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-[6px] p-1.5 text-[var(--text-muted)] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </div>
-                <audio
-                  controls
-                  src={`data:${clip.mimeType};base64,${clip.base64Data}`}
-                  className="mt-2 h-8 w-full"
-                />
-              </div>
-            ))}
-          </div>
-        )}
+        <AttachmentList
+          uiLocale={uiLocale}
+          imageAttachments={imageAttachments}
+          audioAttachments={audioAttachments}
+          onInspectImage={setLightboxImage}
+          onRemoveAttachment={handleRemoveAttachment}
+        />
       </div>
 
       {(mediaNotice || errorMessage) && (
@@ -630,48 +508,11 @@ export function MediaIntakePanel({
         </button>
       </div>
 
-      {/* Accessible Image Lightbox */}
-      {lightboxImage && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Preview of ${lightboxImage.name}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1f1b16]/75 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLightboxImage(null);
-          }}
-        >
-          <div
-            ref={lightboxDialogRef}
-            className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-2xl"
-          >
-            <div className="mb-2 flex items-center justify-between gap-4">
-              <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
-                {lightboxImage.name} ({formatBytes(lightboxImage.sizeBytes)})
-              </span>
-              <button
-                ref={lightboxCloseBtnRef}
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                aria-label={uiLocale === "hi" ? "छवि पूर्वावलोकन बंद करें" : "Close image preview"}
-                className="calm-transition inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {isSafeDataImageMime(lightboxImage.mimeType) && (
-              <Image
-                src={`data:${lightboxImage.mimeType};base64,${lightboxImage.base64Data}`}
-                alt={lightboxImage.name}
-                width={1000}
-                height={700}
-                unoptimized
-                className="max-h-[75vh] w-auto rounded-[8px] object-contain"
-              />
-            )}
-          </div>
-        </div>
-      )}
+      <MediaLightboxModal
+        image={lightboxImage}
+        uiLocale={uiLocale}
+        onClose={() => setLightboxImage(null)}
+      />
     </section>
   );
 }

@@ -1,9 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  guardPostRequest,
-  handleRouteError,
-  parseBoundedJson,
-} from "@/lib/api-helpers";
+import { handleRouteError, prepareAuthorizedPostRoute } from "@/lib/api-helpers";
 import {
   AnalyzeRequestSchema,
   DEFAULT_GEMINI_MODEL,
@@ -20,40 +16,22 @@ const MAX_ANALYZE_BODY_BYTES = 16 * 1024 * 1024;
 const ANALYZE_RATE_LIMIT = { windowMs: 60_000, maxRequests: 20 };
 
 export async function POST(request: Request) {
-  const rejected = guardPostRequest(request, "analyze", ANALYZE_RATE_LIMIT);
-  if (rejected) return rejected;
+  const prep = await prepareAuthorizedPostRoute({
+    request,
+    bucketPrefix: "analyze",
+    rateLimit: ANALYZE_RATE_LIMIT,
+    maxBodyBytes: MAX_ANALYZE_BODY_BYTES,
+    schema: AnalyzeRequestSchema,
+    validationFallback: "Invalid request parameters.",
+    missingKeyMessage:
+      "No Gemini API key is configured. Add GEMINI_API_KEY in .env.local or provide a session key in Gemini API settings.",
+    resolveApiKey: resolveGeminiApiKey,
+    resolveModel: resolveGeminiModel,
+    defaultModel: DEFAULT_GEMINI_MODEL,
+  });
+  if (!prep.ok) return prep.response;
 
-  let body: unknown;
-  try {
-    body = await parseBoundedJson(request, MAX_ANALYZE_BODY_BYTES);
-  } catch (error) {
-    return handleRouteError(error, "Invalid request body.");
-  }
-
-  const parsed = AnalyzeRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    const firstIssue = parsed.error.issues[0]?.message ?? "Invalid request parameters.";
-    return NextResponse.json(
-      { error: firstIssue, code: "VALIDATION_ERROR" },
-      { status: 400 },
-    );
-  }
-
-  const apiKey = resolveGeminiApiKey(request.headers.get("x-gemini-api-key"));
-  if (!apiKey) {
-    return NextResponse.json(
-      {
-        error:
-          "No Gemini API key is configured. Add GEMINI_API_KEY in .env.local or provide a session key in Gemini API settings.",
-        code: "MISSING_API_KEY",
-      },
-      { status: 401 },
-    );
-  }
-
-  const payload = parsed.data;
-  const model = resolveGeminiModel(payload.model);
-  const allowFallback = !payload.model || model === DEFAULT_GEMINI_MODEL;
+  const { payload, apiKey, model, allowFallback } = prep;
 
   try {
     const { report, usedModel } = await runMultimodalTriage({

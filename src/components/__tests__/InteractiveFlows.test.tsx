@@ -466,9 +466,12 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
       />,
     );
 
-    // Tab wrap-around check inside modal
+    // Tab forward wrap-around & Shift+Tab backward wrap inside modal focus trap
     const closeBtn = screen.getByRole("button", { name: "Close settings" });
     const saveBtn = screen.getByRole("button", { name: "Save settings" });
+    saveBtn.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
     closeBtn.focus();
     fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(saveBtn);
@@ -704,5 +707,25 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+  });
+
+  it("loads Hindi voice sample audio scenario cleanly in WorkspaceShell", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0]), {
+          status: 200,
+          headers: { "Content-Type": "audio/wav" },
+        }),
+    );
+
+    render(
+      <WorkspaceShell
+        initialServerConfigured={true}
+        initialDefaultModel="gemini-3.1-flash-lite"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Hindi voice report/i }));
+    expect(await screen.findByText(/hindi-accident-voice\.wav/i)).toBeInTheDocument();
   });
 });

@@ -98,8 +98,11 @@ export function DossierOverviewTab({
             {copy.coordinationActions}
           </h3>
           <ul className="mt-3 space-y-3">
-            {report.actionPlan.coordination.map((step, idx) => (
-              <li key={idx} className="border-l-2 border-[var(--border-strong)] pl-3">
+            {report.actionPlan.coordination.map((step) => (
+              <li
+                key={`coord-${step.title}`}
+                className="border-l-2 border-[var(--border-strong)] pl-3"
+              >
                 <p className="text-[13px] font-medium text-[var(--text-primary)]">
                   {step.title}
                 </p>
@@ -119,8 +122,11 @@ export function DossierOverviewTab({
             </h3>
           </div>
           <ul className="mt-3 space-y-3">
-            {report.actionPlan.doNotDo.map((step, idx) => (
-              <li key={idx} className="border-l-2 border-[#b91c1c]/35 pl-3">
+            {report.actionPlan.doNotDo.map((step) => (
+              <li
+                key={`avoid-${step.title}`}
+                className="border-l-2 border-[#b91c1c]/35 pl-3"
+              >
                 <p className="text-[13px] font-medium text-[#7f1d1d]">{step.title}</p>
                 <p className="mt-0.5 text-[12px] leading-relaxed text-[#991b1b]">
                   {step.detail}
