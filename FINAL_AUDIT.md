@@ -34,12 +34,10 @@ An independent strict code, bundle, security, accessibility, testing, and alignm
   - Unused dead constants (`apiConnected`, `apiNotConfigured`) in `i18n.ts`.
   - Async race condition in `handleSelectScenario` when switching samples rapidly and unguarded `sessionStorage` calls in [`src/components/WorkspaceShell.tsx`](src/components/WorkspaceShell.tsx).
 - **Fixes Applied**:
-  - Consolidated both Gemini paths into one generic `executeGeminiStructuredCall<T>` helper inside `src/lib/gemini-triage.ts`.
-  - Extracted client-safe constants/error utilities into [`src/lib/models.ts`](src/lib/models.ts) and [`src/lib/errors.ts`](src/lib/errors.ts).
-  - Localized all components, dossier tabs, modals, directory tables, and alerts across [`src/lib/i18n.ts`](src/lib/i18n.ts); removed unused keys and fixed duplicate Hindi brand subtext in [`HeaderBar.tsx`](src/components/HeaderBar.tsx).
-  - Added monotonic `scenarioSeqRef` + `AbortController` cancellation on scenario sample fetches and `try/catch` storage wrappers in `WorkspaceShell.tsx`.
-- **Verification**: `npm run typecheck` (`0` errors), `npm run lint` (`0` errors/warnings), `HeaderBar.tsx` / `errors.ts` / `models.ts` / `i18n.ts` / `DossierOverviewTab.tsx` all at `100%` test coverage.
-- **Remaining Deduction (`-0.4`)**: `MediaIntakePanel.tsx` (~670 lines) and `gemini-triage.ts` (`~611` lines) remain moderately large cohesive files.
+  - Consolidated both Gemini paths into one generic `executeGeminiStructuredCall<T>` helper inside `src/lib/gemini-triage.ts` (`387` lines) and separated declarative schemas into [`src/lib/gemini-schemas.ts`](src/lib/gemini-schemas.ts) (`226` lines).
+  - Decomposed [`src/components/MediaIntakePanel.tsx`](src/components/MediaIntakePanel.tsx) (`382` lines) and [`src/components/TriageDossier.tsx`](src/components/TriageDossier.tsx) (`360` lines) into focused subcomponents ([`ScenarioSelector.tsx`](src/components/intake/ScenarioSelector.tsx), [`MediaDropzone.tsx`](src/components/intake/MediaDropzone.tsx), [`AttachmentList.tsx`](src/components/intake/AttachmentList.tsx), [`MediaLightboxModal.tsx`](src/components/intake/MediaLightboxModal.tsx), [`DossierStateViews.tsx`](src/components/dossier/DossierStateViews.tsx)), extracted shared [`useModalFocusTrap.ts`](src/hooks/useModalFocusTrap.ts) and [`parseAndAuthorizeRoute`](src/lib/api-helpers.ts), removed all array-index `key={idx}` usages, and eliminated JSX IIFEs and nested ternaries.
+- **Verification**: `npm run typecheck` (`0` errors), `npm run lint` (`0` errors/warnings), `HeaderBar.tsx` / `AttachmentList.tsx` / `ScenarioSelector.tsx` / `gemini-schemas.ts` / `errors.ts` / `i18n.ts` / `DossierOverviewTab.tsx` all at `100%` test coverage.
+- **Remaining Deduction (`-0.4`)**: [`src/components/WorkspaceShell.tsx`](src/components/WorkspaceShell.tsx) (`469` lines) and [`src/lib/gemini-triage.ts`](src/lib/gemini-triage.ts) (`387` lines) remain medium-sized orchestrators.
 
 ---
 
@@ -134,7 +132,7 @@ An independent strict code, bundle, security, accessibility, testing, and alignm
 |---|---|---|
 | TypeScript | `npm run typecheck` | Exit `0` (`0` errors) |
 | ESLint | `npm run lint` | Exit `0` (`0` errors, `0` warnings) |
-| Unit, API & UI Tests | `npm run test:coverage` | Exit `0` — `9/9` files, `56/56` tests passed; `82.32%` stmts / `70.05%` branches / `85.32%` funcs / `83.80%` lines |
+| Unit, API & UI Tests | `npm run test:coverage` | Exit `0` — `9/9` files, `59/59` tests passed; `87.20%` stmts / `73.51%` branches / `87.72%` funcs / `88.96%` lines |
 | Dependency Security | `npm audit --omit=dev` | Exit `0` — `0` vulnerabilities |
-| Production Build & Bundle Check | `npm run build` | Exit `0` — Next.js `16.5.1` Turbopack (`306ms`); `0` `@google/genai`/`zod` strings in `.next/static/chunks/` |
-| Headless Chrome E2E & WCAG 2.2 AA | `node tests/e2e/verify-app.mjs --screenshots` | Exit `0` — `homeStatus: 200` (`568ms`), `tabletOverflow: false`, `mobileOverflow: false`, `undersizedTargets: []`, `axeViolations: 0` across 6 views, `urgencyBasisRendered: true`, `authorityRolesRendered: true`, `hindiHtmlLangSynced: true`, `consoleErrors: []`, `failedRequests: []` |
+| Production Build & Bundle Check | `npm run build` | Exit `0` — Next.js `16.5.1` Turbopack (`674ms`); `0` `@google/genai`/`zod` strings in `.next/static/chunks/` |
+| Headless Chrome E2E & WCAG 2.2 AA | `node tests/e2e/verify-app.mjs` | Exit `0` — `homeStatus: 200` (`572ms`), `tabletOverflow: false`, `mobileOverflow: false`, `undersizedTargets: []`, `axeViolations: 0` across 6 views, `urgencyBasisRendered: true`, `authorityRolesRendered: true`, `hindiHtmlLangSynced: true`, `consoleErrors: []`, `failedRequests: []` |

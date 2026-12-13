@@ -2,12 +2,25 @@ import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { GeminiServiceError, RequestBodyError, sanitizeTelHref } from "@/lib/errors";
 import {
+  DEFAULT_GEMINI_MODEL,
+  resolveGeminiApiKey,
+  resolveGeminiModel,
+} from "@/lib/models";
+import {
   checkRateLimit,
   getClientIdentifier,
   type RateLimitConfig,
 } from "@/lib/rate-limit";
 
 export { RequestBodyError, sanitizeTelHref };
+
+function extractHostFromUrl(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return "";
+  }
+}
 
 /**
  * Verifies that browser-originated POST requests match the server's Host header
@@ -22,23 +35,12 @@ export function assertSameOriginIfPresent(request: Request): void {
   const originHeader = request.headers.get("origin");
   if (!originHeader) return;
 
-  let originHost: string;
-  try {
-    originHost = new URL(originHeader).host;
-  } catch {
+  const originHost = extractHostFromUrl(originHeader);
+  if (!originHost) {
     throw new RequestBodyError("Invalid Origin header.", 403, "FORBIDDEN_ORIGIN");
   }
 
-  const requestHost =
-    request.headers.get("host")?.trim() ||
-    (() => {
-      try {
-        return new URL(request.url).host;
-      } catch {
-        return "";
-      }
-    })();
-
+  const requestHost = request.headers.get("host")?.trim() || extractHostFromUrl(request.url);
   if (!requestHost || originHost !== requestHost) {
     throw new RequestBodyError("Cross-origin request rejected.", 403, "FORBIDDEN_ORIGIN");
   }
@@ -249,38 +251,39 @@ export function handleRouteError(error: unknown, fallbackMessage: string): NextR
   );
 }
 
-/**
- * Shared guard -> bounded JSON parse -> Zod schema validation -> API key resolution pipeline
- * for authenticated Gemini POST endpoints.
- */
-export async function prepareAuthorizedPostRoute<T extends { model?: string }>(params: {
-  request: Request;
+export interface RouteValidationConfig<T extends { model?: string }> {
   bucketPrefix: string;
   rateLimit: RateLimitConfig;
   maxBodyBytes: number;
   schema: z.ZodType<T>;
   validationFallback: string;
   missingKeyMessage: string;
-  resolveApiKey: (headerValue?: string | null) => string | null;
-  resolveModel: (requestedModel?: string | null) => string;
-  defaultModel: string;
-}): Promise<
+}
+
+/**
+ * Shared guard -> bounded JSON parse -> Zod schema validation -> API key resolution pipeline
+ * for authenticated Gemini POST endpoints.
+ */
+export async function parseAndAuthorizeRoute<T extends { model?: string }>(
+  request: Request,
+  config: RouteValidationConfig<T>,
+): Promise<
   | { ok: true; payload: T; apiKey: string; model: string; allowFallback: boolean }
   | { ok: false; response: NextResponse }
 > {
-  const rejected = guardPostRequest(params.request, params.bucketPrefix, params.rateLimit);
+  const rejected = guardPostRequest(request, config.bucketPrefix, config.rateLimit);
   if (rejected) return { ok: false, response: rejected };
 
   let body: unknown;
   try {
-    body = await parseBoundedJson(params.request, params.maxBodyBytes);
+    body = await parseBoundedJson(request, config.maxBodyBytes);
   } catch (error) {
     return { ok: false, response: handleRouteError(error, "Invalid request body.") };
   }
 
-  const parsed = params.schema.safeParse(body);
+  const parsed = config.schema.safeParse(body);
   if (!parsed.success) {
-    const firstIssue = parsed.error.issues[0]?.message ?? params.validationFallback;
+    const firstIssue = parsed.error.issues[0]?.message ?? config.validationFallback;
     return {
       ok: false,
       response: NextResponse.json(
@@ -290,25 +293,19 @@ export async function prepareAuthorizedPostRoute<T extends { model?: string }>(p
     };
   }
 
-  const apiKey = params.resolveApiKey(params.request.headers.get("x-gemini-api-key"));
+  const apiKey = resolveGeminiApiKey(request.headers.get("x-gemini-api-key"));
   if (!apiKey) {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: params.missingKeyMessage, code: "MISSING_API_KEY" },
+        { error: config.missingKeyMessage, code: "MISSING_API_KEY" },
         { status: 401 },
       ),
     };
   }
 
-  const model = params.resolveModel(parsed.data.model);
-  const allowFallback = !parsed.data.model || model === params.defaultModel;
+  const model = resolveGeminiModel(parsed.data.model);
+  const allowFallback = !parsed.data.model || model === DEFAULT_GEMINI_MODEL;
 
-  return {
-    ok: true,
-    payload: parsed.data,
-    apiKey,
-    model,
-    allowFallback,
-  };
+  return { ok: true, payload: parsed.data, apiKey, model, allowFallback };
 }

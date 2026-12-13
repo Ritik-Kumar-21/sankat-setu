@@ -1,12 +1,6 @@
 import { NextResponse } from "next/server";
-import { handleRouteError, prepareAuthorizedPostRoute } from "@/lib/api-helpers";
-import {
-  AnalyzeRequestSchema,
-  DEFAULT_GEMINI_MODEL,
-  resolveGeminiApiKey,
-  resolveGeminiModel,
-  runMultimodalTriage,
-} from "@/lib/gemini-triage";
+import { handleRouteError, parseAndAuthorizeRoute } from "@/lib/api-helpers";
+import { AnalyzeRequestSchema, runMultimodalTriage } from "@/lib/gemini-triage";
 import { matchVerifiedResources } from "@/lib/resource-matcher";
 import type { AnalyzeResponsePayload } from "@/lib/types";
 
@@ -16,8 +10,7 @@ const MAX_ANALYZE_BODY_BYTES = 16 * 1024 * 1024;
 const ANALYZE_RATE_LIMIT = { windowMs: 60_000, maxRequests: 20 };
 
 export async function POST(request: Request) {
-  const prep = await prepareAuthorizedPostRoute({
-    request,
+  const prep = await parseAndAuthorizeRoute(request, {
     bucketPrefix: "analyze",
     rateLimit: ANALYZE_RATE_LIMIT,
     maxBodyBytes: MAX_ANALYZE_BODY_BYTES,
@@ -25,9 +18,6 @@ export async function POST(request: Request) {
     validationFallback: "Invalid request parameters.",
     missingKeyMessage:
       "No Gemini API key is configured. Add GEMINI_API_KEY in .env.local or provide a session key in Gemini API settings.",
-    resolveApiKey: resolveGeminiApiKey,
-    resolveModel: resolveGeminiModel,
-    defaultModel: DEFAULT_GEMINI_MODEL,
   });
   if (!prep.ok) return prep.response;
 

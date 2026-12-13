@@ -1,28 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ImagePlus,
-  Loader2,
-  MapPin,
-  Mic,
-  RotateCcw,
-  Send,
-  Square,
-  Upload,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, MapPin, RotateCcw, Send } from "lucide-react";
 import { AttachmentList } from "@/components/intake/AttachmentList";
+import { MediaDropzone } from "@/components/intake/MediaDropzone";
 import { MediaLightboxModal } from "@/components/intake/MediaLightboxModal";
+import { ScenarioSelector } from "@/components/intake/ScenarioSelector";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { UI_COPY } from "@/lib/i18n";
 import {
   MAX_AUDIO_FILES,
   MAX_IMAGE_FILES,
   fileToAttachment,
-  formatDuration,
   inferSupportedMimeFromFile,
 } from "@/lib/media-utils";
-import { SAMPLE_SCENARIOS } from "@/lib/sample-scenarios";
 import type { MediaAttachmentPayload, ReportLanguage, UiLocale } from "@/lib/types";
 
 interface MediaIntakePanelProps {
@@ -63,10 +54,6 @@ export function MediaIntakePanel({
   onClearError,
 }: MediaIntakePanelProps) {
   const copy = UI_COPY[uiLocale];
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const audioInputRef = useRef<HTMLInputElement>(null);
-
-  const [isDragging, setIsDragging] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<MediaAttachmentPayload | null>(null);
 
@@ -105,7 +92,11 @@ export function MediaIntakePanel({
 
         if (detected.modality === "image") {
           if (currentImages >= MAX_IMAGE_FILES) {
-            setMediaNotice(`Maximum ${MAX_IMAGE_FILES} images allowed per report.`);
+            setMediaNotice(
+              uiLocale === "hi"
+                ? `प्रति रिपोर्ट अधिकतम ${MAX_IMAGE_FILES} चित्रों की अनुमति है।`
+                : `Maximum ${MAX_IMAGE_FILES} images allowed per report.`,
+            );
             continue;
           }
           try {
@@ -116,7 +107,11 @@ export function MediaIntakePanel({
           }
         } else {
           if (currentAudio >= MAX_AUDIO_FILES) {
-            setMediaNotice(`Maximum ${MAX_AUDIO_FILES} voice recordings allowed per report.`);
+            setMediaNotice(
+              uiLocale === "hi"
+                ? `प्रति रिपोर्ट अधिकतम ${MAX_AUDIO_FILES} ऑडियो रिकॉर्डिंग की अनुमति है।`
+                : `Maximum ${MAX_AUDIO_FILES} voice recordings allowed per report.`,
+            );
             continue;
           }
           try {
@@ -153,6 +148,7 @@ export function MediaIntakePanel({
     useVoiceRecorder({
       maxAudioFiles: MAX_AUDIO_FILES,
       currentAudioCount: audioAttachments.length,
+      uiLocale,
       onRecordedFile: handleRecordedFile,
       onNotice: setMediaNotice,
     });
@@ -209,38 +205,12 @@ export function MediaIntakePanel({
         </p>
       </div>
 
-      {/* Curated realistic scenarios */}
-      <div className="mt-4">
-        <span className="block text-[12px] font-medium text-[var(--text-muted)]">
-          {copy.scenarioLabel}
-        </span>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {SAMPLE_SCENARIOS.map((scenario) => {
-            const active = activeScenarioId === scenario.id;
-            return (
-              <button
-                key={scenario.id}
-                type="button"
-                aria-pressed={active}
-                disabled={isAnalyzing}
-                onClick={() => onSelectScenario(scenario.id)}
-                className={`calm-transition flex min-h-[44px] flex-col items-start rounded-[10px] border px-3 py-2 text-left disabled:opacity-60 ${
-                  active
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-                    : "border-[var(--border-hairline)] bg-[var(--bg-page)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-raised)]"
-                }`}
-              >
-                <span className="text-[13px] font-medium leading-snug text-[var(--text-primary)]">
-                  {uiLocale === "hi" ? scenario.labelHi : scenario.labelEn}
-                </span>
-                <span className="mt-1 font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                  {uiLocale === "hi" ? scenario.tagHi : scenario.tagEn}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <ScenarioSelector
+        uiLocale={uiLocale}
+        activeScenarioId={activeScenarioId}
+        disabled={isAnalyzing}
+        onSelect={onSelectScenario}
+      />
 
       {/* Text input */}
       <div className="mt-4">
@@ -335,127 +305,21 @@ export function MediaIntakePanel({
         </div>
       </div>
 
-      {/* Multimodal image/screenshot & voice attachment controls */}
+      {/* Multimodal attachments & voice capture */}
       <div className="mt-4">
         <span className="block text-[13px] font-medium text-[var(--text-primary)]">
           {copy.mediaLabel}
         </span>
 
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setIsDragging(false);
-            if (e.dataTransfer.files.length > 0) {
-              void handleAddFiles(e.dataTransfer.files);
-            }
-          }}
-          className={`calm-transition mt-1.5 rounded-[12px] border border-dashed p-3.5 ${
-            isDragging
-              ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-              : "border-[var(--border-strong)] bg-[var(--bg-page)]"
-          }`}
-        >
-          <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-            {copy.dropPrompt}
-          </p>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              multiple
-              aria-label={copy.browseImages}
-              tabIndex={-1}
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files) {
-                  void handleAddFiles(e.target.files, "image");
-                }
-                e.target.value = "";
-              }}
-            />
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept="audio/*"
-              multiple
-              aria-label={copy.browseAudio}
-              tabIndex={-1}
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files) {
-                  void handleAddFiles(e.target.files, "audio");
-                }
-                e.target.value = "";
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={() => imageInputRef.current?.click()}
-              className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-raised)]"
-            >
-              <ImagePlus className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
-              <span>{copy.browseImages}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => audioInputRef.current?.click()}
-              className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-raised)]"
-            >
-              <Upload className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
-              <span>{copy.browseAudio}</span>
-            </button>
-
-            {!isRecording ? (
-              <button
-                type="button"
-                onClick={() => void startRecording()}
-                className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-              >
-                <Mic className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-                <span>{copy.recordVoice}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopRecording}
-                className="calm-transition inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] bg-[#b91c1c] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#991b1b]"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                <span>
-                  {copy.stopRecording} ({formatDuration(recordingSeconds)})
-                </span>
-              </button>
-            )}
-          </div>
-
-          {isRecording && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="mt-3 flex items-center gap-3 rounded-[8px] border border-[#b91c1c]/25 bg-[#fef2f2] px-3 py-2"
-            >
-              <span className="text-[12px] font-medium text-[#991b1b]">
-                {copy.recordingActive} ({formatDuration(recordingSeconds)})
-              </span>
-              <canvas
-                ref={canvasRef}
-                width={180}
-                height={26}
-                aria-hidden="true"
-                className="ml-auto h-[26px] w-[180px]"
-              />
-            </div>
-          )}
-        </div>
+        <MediaDropzone
+          uiLocale={uiLocale}
+          isRecording={isRecording}
+          recordingSeconds={recordingSeconds}
+          canvasRef={canvasRef}
+          onFilesSelected={(files, modality) => void handleAddFiles(files, modality)}
+          onStartRecording={() => void startRecording()}
+          onStopRecording={stopRecording}
+        />
 
         <AttachmentList
           uiLocale={uiLocale}

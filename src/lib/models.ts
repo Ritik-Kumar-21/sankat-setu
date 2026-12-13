@@ -59,3 +59,23 @@ export function isValidGeminiKeyFormat(raw?: string | null): raw is string {
   const trimmed = raw?.trim() ?? "";
   return trimmed.length >= 20 && trimmed.length <= 200 && !/\s/.test(trimmed);
 }
+
+/** Resolves a Gemini API key from a valid session header or server environment variables. */
+export function resolveGeminiApiKey(headerValue?: string | null): string | null {
+  const fromHeader = headerValue?.trim();
+  if (isValidGeminiKeyFormat(fromHeader)) {
+    return fromHeader;
+  }
+  const fromEnv = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
+  return isValidGeminiKeyFormat(fromEnv) ? fromEnv : null;
+}
+
+/** Validates and resolves the Gemini model identifier or returns the default model. */
+export function resolveGeminiModel(requestedModel?: string | null): string {
+  const trimmed = requestedModel?.trim();
+  if (trimmed && /^[a-z0-9._/-]{3,80}$/i.test(trimmed)) {
+    return trimmed;
+  }
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  return envModel && envModel.length > 0 ? envModel : DEFAULT_GEMINI_MODEL;
+}

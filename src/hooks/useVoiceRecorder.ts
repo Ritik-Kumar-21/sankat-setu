@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { UiLocale } from "@/lib/types";
 
 interface UseVoiceRecorderOptions {
   maxAudioFiles: number;
   currentAudioCount: number;
+  uiLocale?: UiLocale;
   onRecordedFile: (file: File) => Promise<void>;
   onNotice: (message: string) => void;
 }
@@ -10,6 +12,7 @@ interface UseVoiceRecorderOptions {
 export function useVoiceRecorder({
   maxAudioFiles,
   currentAudioCount,
+  uiLocale = "en",
   onRecordedFile,
   onNotice,
 }: UseVoiceRecorderOptions) {
@@ -53,7 +56,11 @@ export function useVoiceRecorder({
 
   const startRecording = useCallback(async () => {
     if (currentAudioCount >= maxAudioFiles) {
-      onNotice(`Maximum ${maxAudioFiles} audio clips allowed per report.`);
+      onNotice(
+        uiLocale === "hi"
+          ? `प्रति रिपोर्ट अधिकतम ${maxAudioFiles} ऑडियो क्लिप की अनुमति है।`
+          : `Maximum ${maxAudioFiles} audio clips allowed per report.`,
+      );
       return;
     }
 
@@ -62,7 +69,11 @@ export function useVoiceRecorder({
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
     ) {
-      onNotice("Voice recording is unavailable in this browser. Upload an audio file instead.");
+      onNotice(
+        uiLocale === "hi"
+          ? "इस ब्राउज़र में वॉइस रिकॉर्डिंग उपलब्ध नहीं है। कृपया ऑडियो फ़ाइल अपलोड करें।"
+          : "Voice recording is unavailable in this browser. Upload an audio file instead.",
+      );
       return;
     }
 
@@ -99,7 +110,11 @@ export function useVoiceRecorder({
         setRecordingSeconds(0);
 
         if (blob.size < 256) {
-          onNotice("Recording was too short to capture speech.");
+          onNotice(
+            uiLocale === "hi"
+              ? "रिकॉर्डिंग बहुत छोटी थी; कृपया स्पष्ट बोलकर फिर प्रयास करें।"
+              : "Recording was too short to capture speech.",
+          );
           return;
         }
 
@@ -159,9 +174,13 @@ export function useVoiceRecorder({
     } catch {
       stopCleanup();
       setIsRecording(false);
-      onNotice("Microphone access denied or unavailable. You can upload an audio file instead.");
+      onNotice(
+        uiLocale === "hi"
+          ? "माइक्रोफ़ोन अनुमति अस्वीकृत या अनुपलब्ध है। आप ऑडियो फ़ाइल अपलोड कर सकते हैं।"
+          : "Microphone access denied or unavailable. You can upload an audio file instead.",
+      );
     }
-  }, [currentAudioCount, maxAudioFiles, onNotice, onRecordedFile, stopCleanup]);
+  }, [currentAudioCount, maxAudioFiles, onNotice, onRecordedFile, stopCleanup, uiLocale]);
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {

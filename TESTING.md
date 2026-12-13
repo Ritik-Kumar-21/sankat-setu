@@ -24,36 +24,38 @@ npm run typecheck && npm run lint && npm run test:coverage && npm run build
 - **TypeScript (`tsc --noEmit`)**: `0` errors
 - **ESLint (`eslint .`)**: `0` errors, `0` warnings
 - **Dependency Audit (`npm audit --omit=dev`)**: `0` vulnerabilities
-- **Production Build (`next build`)**: Compiled cleanly in `306ms` (`/` dynamic, `/api/analyze`, `/api/followup`, `/api/health`, `/icon.svg`, `/_not-found`); client chunks contain `0` matches for `@google/genai`, `runMultimodalTriage`, or `zod`
-- **Vitest (`vitest run --coverage`)**: **9 / 9 test files passed**, **56 / 56 tests passed**, `0` failed, `0` skipped (`1.30s`)
+- **Production Build (`next build`)**: Compiled cleanly in `674ms` (`/` dynamic, `/api/analyze`, `/api/followup`, `/api/health`, `/icon.svg`, `/_not-found`); client chunks contain `0` matches for `@google/genai`, `runMultimodalTriage`, or `zod`
+- **Vitest (`vitest run --coverage`)**: **9 / 9 test files passed**, **59 / 59 tests passed**, `0` failed, `0` skipped (`1.29s`)
 
 ### Code Coverage Summary (v8)
 
 | Scope / File | % Stmts | % Branch | % Funcs | % Lines |
 |---|---:|---:|---:|---:|
-| **All files** | **82.32%** | **70.05%** | **85.32%** | **83.80%** |
-| `app/api/analyze/route.ts` | 96.77% | 83.33% | 100.00% | 96.55% |
-| `app/api/followup/route.ts` | 90.47% | 80.00% | 100.00% | 90.00% |
+| **All files** | **87.20%** | **73.51%** | **87.72%** | **88.96%** |
+| `app/api/analyze/route.ts` | 94.73% | 75.00% | 100.00% | 94.11% |
+| `app/api/followup/route.ts` | 90.90% | 100.00% | 100.00% | 90.00% |
 | `app/api/health/route.ts` | 90.90% | 75.00% | 100.00% | 100.00% |
 | `components/HeaderBar.tsx` | 100.00% | 100.00% | 100.00% | 100.00% |
-| `components/TriageDossier.tsx` | 92.85% | 84.94% | 93.10% | 96.55% |
+| `components/TriageDossier.tsx` | 92.95% | 89.02% | 93.10% | 96.55% |
 | `components/dossier/DossierOverviewTab.tsx` | 100.00% | 100.00% | 100.00% | 100.00% |
 | `components/dossier/DossierEvidenceTab.tsx` | 85.71% | 83.33% | 85.71% | 85.71% |
-| `components/dossier/DossierResourcesTab.tsx` | 100.00% | 82.35% | 100.00% | 100.00% |
+| `components/dossier/DossierResourcesTab.tsx` | 100.00% | 87.50% | 100.00% | 100.00% |
 | `components/dossier/DossierShareTab.tsx` | 94.73% | 62.50% | 90.00% | 94.44% |
 | `components/dossier/DossierFollowupTab.tsx` | 89.36% | 68.00% | 88.88% | 93.33% |
-| `components/MediaIntakePanel.tsx` | 75.57% | 64.42% | 78.94% | 77.31% |
-| `components/ApiKeyModal.tsx` | 85.96% | 66.12% | 81.81% | 88.67% |
-| `components/WorkspaceShell.tsx` | 68.42% | 52.38% | 59.25% | 70.32% |
-| `lib/errors.ts` / `lib/models.ts` | 100.00% | 100.00% | 100.00% | 100.00% |
+| `components/dossier/DossierStateViews.tsx` | 88.88% | 50.00% | 100.00% | 100.00% |
+| `components/MediaIntakePanel.tsx` | 85.33% | 66.66% | 89.47% | 88.23% |
+| `components/intake/AttachmentList.tsx` / `ScenarioSelector.tsx` | 100.00% | 100.00% | 100.00% | 100.00% |
+| `components/ApiKeyModal.tsx` | 87.87% | 68.18% | 75.00% | 90.32% |
+| `components/WorkspaceShell.tsx` | 80.00% | 59.04% | 66.66% | 82.41% |
+| `lib/errors.ts` / `lib/gemini-schemas.ts` | 100.00% | 100.00% | 100.00% | 100.00% |
 | `lib/i18n.ts` / `lib/types.ts` | 100.00% | 100.00% | 100.00% | 100.00% |
-| `lib/gemini-triage.ts` | 95.00% | 78.57% | 100.00% | 94.89% |
+| `lib/gemini-triage.ts` | 93.33% | 77.14% | 100.00% | 93.18% |
 | `lib/rate-limit.ts` | 94.00% | 82.35% | 100.00% | 93.61% |
 | `lib/resource-matcher.ts` | 87.75% | 89.36% | 100.00% | 93.18% |
 | `lib/report-formatter.ts` | 88.63% | 73.33% | 100.00% | 88.63% |
-| `lib/api-helpers.ts` | 77.77% | 53.65% | 84.61% | 78.31% |
+| `lib/api-helpers.ts` | 83.96% | 58.51% | 92.85% | 84.69% |
 | `lib/sample-scenarios.ts` | 90.00% | 90.00% | 100.00% | 100.00% |
-| `lib/media-utils.ts` | 59.61% | 55.12% | 66.66% | 60.00% |
+| `lib/media-utils.ts` | 77.88% | 70.51% | 75.00% | 79.00% |
 
 ---
 

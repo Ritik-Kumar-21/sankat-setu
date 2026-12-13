@@ -7,7 +7,8 @@ import {
   DEFAULT_GEMINI_MODEL,
   RESILIENT_FALLBACK_MODELS,
   SUPPORTED_GEMINI_MODELS,
-  isValidGeminiKeyFormat,
+  resolveGeminiApiKey,
+  resolveGeminiModel,
 } from "@/lib/models";
 import {
   FollowUpUpdateSchema,
@@ -26,6 +27,8 @@ export {
   GeminiServiceError,
   RESILIENT_FALLBACK_MODELS,
   SUPPORTED_GEMINI_MODELS,
+  resolveGeminiApiKey,
+  resolveGeminiModel,
 };
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -117,24 +120,6 @@ export const FollowUpRequestSchema = z.object({
   reportLanguage: ReportLanguageSchema.default("bilingual"),
   model: z.string().max(100).optional(),
 });
-
-export function resolveGeminiApiKey(headerValue?: string | null): string | null {
-  const fromHeader = headerValue?.trim();
-  if (isValidGeminiKeyFormat(fromHeader)) {
-    return fromHeader;
-  }
-  const fromEnv = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
-  return isValidGeminiKeyFormat(fromEnv) ? fromEnv : null;
-}
-
-export function resolveGeminiModel(requestedModel?: string | null): string {
-  const trimmed = requestedModel?.trim();
-  if (trimmed && /^[a-z0-9._/-]{3,80}$/i.test(trimmed)) {
-    return trimmed;
-  }
-  const envModel = process.env.GEMINI_MODEL?.trim();
-  return envModel && envModel.length > 0 ? envModel : DEFAULT_GEMINI_MODEL;
-}
 
 function buildTriageSystemInstruction(region: RegionCode, reportLanguage: ReportLanguage): string {
   let languageDirective =

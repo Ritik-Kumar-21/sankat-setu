@@ -4,7 +4,7 @@ import {
   RequestBodyError,
   assertSameOriginIfPresent,
   parseBoundedJson,
-  prepareAuthorizedPostRoute,
+  parseAndAuthorizeRoute,
   sanitizeFilename,
   sanitizeUserText,
   verifyMediaMagicBytes,
@@ -109,59 +109,56 @@ describe("api-helpers security guards", () => {
     });
   });
 
-  it("validates requests uniformly through prepareAuthorizedPostRoute", async () => {
+  it("validates requests uniformly through parseAndAuthorizeRoute", async () => {
     resetRateLimitStore();
     const TestSchema = z.object({ text: z.string().min(2), model: z.string().optional() });
-    const baseOpts = {
+    const routeConfig = {
       bucketPrefix: "unit-prep",
       rateLimit: { windowMs: 60_000, maxRequests: 10 },
       maxBodyBytes: 4096,
       schema: TestSchema,
       validationFallback: "Bad payload",
       missingKeyMessage: "Key missing",
-      resolveApiKey: (h?: string | null) => (h && h.length >= 10 ? h : null),
-      resolveModel: (m?: string | null) => m?.trim() || "gemini-3.1-flash-lite",
-      defaultModel: "gemini-3.1-flash-lite",
     };
 
-    const crossSite = await prepareAuthorizedPostRoute({
-      ...baseOpts,
-      request: new Request("http://localhost/api/test", {
+    const crossSite = await parseAndAuthorizeRoute(
+      new Request("http://localhost/api/test", {
         method: "POST",
         headers: { "sec-fetch-site": "cross-site" },
       }),
-    });
+      routeConfig,
+    );
     expect(crossSite.ok).toBe(false);
     if (!crossSite.ok) expect(crossSite.response.status).toBe(403);
 
-    const invalid = await prepareAuthorizedPostRoute({
-      ...baseOpts,
-      request: new Request("http://localhost/api/test", {
+    const invalid = await parseAndAuthorizeRoute(
+      new Request("http://localhost/api/test", {
         method: "POST",
         body: JSON.stringify({ text: "" }),
       }),
-    });
+      routeConfig,
+    );
     expect(invalid.ok).toBe(false);
     if (!invalid.ok) expect(invalid.response.status).toBe(400);
 
-    const noKey = await prepareAuthorizedPostRoute({
-      ...baseOpts,
-      request: new Request("http://localhost/api/test", {
+    const noKey = await parseAndAuthorizeRoute(
+      new Request("http://localhost/api/test", {
         method: "POST",
         body: JSON.stringify({ text: "Flood alert" }),
       }),
-    });
+      routeConfig,
+    );
     expect(noKey.ok).toBe(false);
     if (!noKey.ok) expect(noKey.response.status).toBe(401);
 
-    const valid = await prepareAuthorizedPostRoute({
-      ...baseOpts,
-      request: new Request("http://localhost/api/test", {
+    const valid = await parseAndAuthorizeRoute(
+      new Request("http://localhost/api/test", {
         method: "POST",
-        headers: { "x-gemini-api-key": "AIzaValidKey12345" },
+        headers: { "x-gemini-api-key": "AIzaValidKeyForTesting123456" },
         body: JSON.stringify({ text: "Flood alert" }),
       }),
-    });
+      routeConfig,
+    );
     expect(valid.ok).toBe(true);
     if (valid.ok) {
       expect(valid.allowFallback).toBe(true);
