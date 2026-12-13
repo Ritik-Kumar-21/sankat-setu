@@ -58,12 +58,18 @@ const ALLOWED_AUDIO_MIME_TYPES = new Set([
 const MAX_ATTACHMENTS = 6;
 const MAX_TOTAL_BASE64_BYTES = 14 * 1024 * 1024; // ~10.5 MB binary payload limit
 
+const BASE64_PATTERN = /^[A-Za-z0-9+/=\r\n]+$/;
+const GEMINI_TIMEOUT_MS = 45_000;
+
 export const AttachmentPayloadSchema = z.object({
   id: z.string().min(1).max(120),
   name: z.string().min(1).max(200),
   modality: z.enum(["image", "audio"]),
   mimeType: z.string().min(3).max(120),
-  base64Data: z.string().min(8),
+  base64Data: z
+    .string()
+    .min(8)
+    .regex(BASE64_PATTERN, "Attachment data must be valid Base64."),
   sizeBytes: z.number().int().nonnegative().max(12 * 1024 * 1024),
 });
 
@@ -127,11 +133,16 @@ export class GeminiServiceError extends Error {
 
 export function resolveGeminiApiKey(headerValue?: string | null): string | null {
   const fromHeader = headerValue?.trim();
-  if (fromHeader && fromHeader.length >= 10) {
+  if (
+    fromHeader &&
+    fromHeader.length >= 20 &&
+    fromHeader.length <= 200 &&
+    !/\s/.test(fromHeader)
+  ) {
     return fromHeader;
   }
   const fromEnv = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
-  return fromEnv && fromEnv.length > 0 ? fromEnv : null;
+  return fromEnv && fromEnv.length >= 20 && !/\s/.test(fromEnv) ? fromEnv : null;
 }
 
 export function resolveGeminiModel(requestedModel?: string | null): string {
@@ -489,6 +500,7 @@ export async function runMultimodalTriage(params: {
         temperature: 0.2,
         responseMimeType: "application/json",
         responseSchema: TRIAGE_RESPONSE_SCHEMA,
+        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
       },
     });
 
@@ -546,6 +558,7 @@ export async function runFollowUpUpdate(params: {
         temperature: 0.2,
         responseMimeType: "application/json",
         responseSchema: FOLLOWUP_RESPONSE_SCHEMA,
+        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
       },
     });
 

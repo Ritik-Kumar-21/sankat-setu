@@ -5,11 +5,11 @@
   --bg-card: #fdfbf7;
   --bg-raised: #efe9df;
   --bg-subtle: #e7e0d4;
-  --border-hairline: rgba(31, 27, 22, 0.1);
-  --border-strong: rgba(31, 27, 22, 0.18);
+  --border-hairline: rgba(31, 27, 22, 0.11);
+  --border-strong: rgba(31, 27, 22, 0.2);
   --text-primary: #1f1b16;
-  --text-secondary: #5e554a;
-  --text-muted: #7b7266;
+  --text-secondary: #534a40;
+  --text-muted: #5f574d;
   --accent: #b93815;
   --accent-hover: #9f2e10;
   --accent-soft: #fdf0ec;
@@ -23,6 +23,11 @@ body {
   font-family: var(--font-sans), var(--font-devanagari), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .font-mono-tabular {
@@ -53,6 +58,15 @@ body {
 
 .animate-enter {
   animation: enter-rise 280ms var(--ease-calm) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter {
+    animation: none;
+  }
+  .calm-transition {
+    transition-duration: 0ms;
+  }
 }
 
 @media print {

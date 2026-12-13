@@ -607,12 +607,16 @@ export const SAMPLE_SCENARIOS: readonly SampleScenario[] = [
   },
 ];
 
+export const SAMPLE_SCENARIO_MAP: ReadonlyMap<string, SampleScenario> = new Map(
+  SAMPLE_SCENARIOS.map((scenario) => [scenario.id, scenario]),
+);
+
 export function buildPreviewResponse(
   scenarioId: string,
   regionOverride?: RegionCode,
   reportLanguageOverride?: ReportLanguage,
 ): AnalyzeResponsePayload | null {
-  const scenario = SAMPLE_SCENARIOS.find((s) => s.id === scenarioId);
+  const scenario = SAMPLE_SCENARIO_MAP.get(scenarioId);
   if (!scenario) return null;
 
   const region = regionOverride ?? scenario.defaultRegion;

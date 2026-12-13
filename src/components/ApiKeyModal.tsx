@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, KeyRound, ShieldAlert, X } from "lucide-react";
 import { SUPPORTED_GEMINI_MODELS } from "@/lib/gemini-triage";
 
@@ -28,6 +28,23 @@ export function ApiKeyModal({
     ok: boolean;
     message: string;
   } | null>(null);
+  const keyInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    keyInputRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -84,12 +101,16 @@ export function ApiKeyModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="gemini-settings-title"
+      aria-describedby="gemini-settings-desc"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="animate-enter w-full max-w-lg rounded-[16px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[var(--bg-raised)] text-[var(--text-primary)]">
-              <KeyRound className="h-4 w-4" strokeWidth={1.5} />
+              <KeyRound className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </div>
             <div>
               <h2
@@ -98,7 +119,7 @@ export function ApiKeyModal({
               >
                 Gemini API configuration
               </h2>
-              <p className="text-[13px] text-[var(--text-secondary)]">
+              <p id="gemini-settings-desc" className="text-[13px] text-[var(--text-secondary)]">
                 Configure live multimodal model and optional session key
               </p>
             </div>
@@ -118,12 +139,12 @@ export function ApiKeyModal({
             <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
               {serverKeyConfigured ? (
                 <>
-                  <CheckCircle2 className="h-4 w-4 text-[#16a34a]" strokeWidth={1.5} />
+                  <CheckCircle2 className="h-4 w-4 text-[#16a34a]" strokeWidth={1.5} aria-hidden="true" />
                   <span>Server environment GEMINI_API_KEY is configured</span>
                 </>
               ) : (
                 <>
-                  <ShieldAlert className="h-4 w-4 text-[#b45309]" strokeWidth={1.5} />
+                  <ShieldAlert className="h-4 w-4 text-[#b45309]" strokeWidth={1.5} aria-hidden="true" />
                   <span>No server GEMINI_API_KEY found in .env.local</span>
                 </>
               )}
@@ -141,13 +162,14 @@ export function ApiKeyModal({
               Session Gemini API key (optional if set in .env.local)
             </label>
             <input
+              ref={keyInputRef}
               id="gemini-session-key"
               type="password"
               value={draftKey}
               onChange={(e) => setDraftKey(e.target.value)}
               placeholder="AIza..."
               autoComplete="off"
-              className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-white px-3 py-2 font-mono-tabular text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+              className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-white px-3 py-2 font-mono-tabular text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
             />
           </div>
 
@@ -162,7 +184,7 @@ export function ApiKeyModal({
               id="gemini-model-select"
               value={draftModel}
               onChange={(e) => setDraftModel(e.target.value)}
-              className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-white px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+              className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-white px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)]"
             >
               {SUPPORTED_GEMINI_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -174,6 +196,8 @@ export function ApiKeyModal({
 
           {checkResult && (
             <div
+              role="status"
+              aria-live="polite"
               className={`rounded-[8px] border px-3 py-2 text-[13px] ${
                 checkResult.ok
                   ? "border-[#16a34a]/25 bg-[#f0fdf4] text-[#166534]"

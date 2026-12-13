@@ -1,23 +1,39 @@
 import { NextResponse } from "next/server";
+import { handleRouteError, parseBoundedJson } from "@/lib/api-helpers";
 import {
   FollowUpRequestSchema,
-  GeminiServiceError,
   resolveGeminiApiKey,
   resolveGeminiModel,
   runFollowUpUpdate,
 } from "@/lib/gemini-triage";
+import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
+const MAX_FOLLOWUP_BODY_BYTES = 512 * 1024;
+const FOLLOWUP_RATE_LIMIT = { windowMs: 60_000, maxRequests: 25 };
+
 export async function POST(request: Request) {
+  const clientId = getClientIdentifier(request);
+  const limitCheck = checkRateLimit(`followup:${clientId}`, FOLLOWUP_RATE_LIMIT);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: "Too many follow-up requests. Please wait before retrying.",
+        code: "RATE_LIMITED",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limitCheck.retryAfterSeconds) },
+      },
+    );
+  }
+
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body.", code: "INVALID_JSON" },
-      { status: 400 },
-    );
+    body = await parseBoundedJson(request, MAX_FOLLOWUP_BODY_BYTES);
+  } catch (error) {
+    return handleRouteError(error, "Invalid request body.");
   }
 
   const parsed = FollowUpRequestSchema.safeParse(body);
@@ -56,16 +72,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ update, model }, { status: 200 });
   } catch (error) {
-    if (error instanceof GeminiServiceError) {
-      return NextResponse.json(
-        { error: error.message, code: error.code },
-        { status: error.statusCode },
-      );
-    }
-
-    return NextResponse.json(
-      { error: "Unexpected server error during follow-up update.", code: "INTERNAL_ERROR" },
-      { status: 500 },
-    );
+    return handleRouteError(error, "Unexpected server error during follow-up update.");
   }
 }

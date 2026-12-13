@@ -121,13 +121,25 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
+## Security, Accessibility & Engineering Rigor
+
+- **Security Hardening**:
+  - Strict HTTP security headers configured in `next.config.ts` (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and `Permissions-Policy` scoped to `microphone=(self)`).
+  - Bounded JSON body parsing (`parseBoundedJson`) rejecting payloads above `16 MB` before parsing (`413 Payload Too Large`), strict Base64 format validation on media attachments, `45s` `AbortSignal.timeout` on Gemini upstream calls, and sanitized `tel:` URIs (`sanitizeTelHref`).
+  - Sliding-window in-memory rate limiting (`src/lib/rate-limit.ts`) returning standard `429` + `Retry-After` headers across `/api/analyze`, `/api/followup`, and `POST /api/health`.
+- **Accessibility (WCAG 2.1 AA)**:
+  - Color palette verified for >= 4.5:1 text contrast across all warm surfaces and semantic urgency badges.
+  - Full WAI-ARIA `tablist` / `tab` / `tabpanel` pattern with `ArrowLeft` / `ArrowRight` / `Home` / `End` keyboard navigation, `role="checkbox"` action items, `Escape`-dismissible modal with initial focus management, `aria-live="polite"` status announcements, skip-to-content link, and `prefers-reduced-motion` support.
+- **Efficiency**:
+  - Client-side canvas downscaling (`optimizeImageBlob` in `src/lib/media-utils.ts`) compresses large smartphone photos (>1.8 MB) before Base64 transfer, `AbortController` cancels stale requests on reset/resubmit, and `useMemo` avoids recomputing report exports on checklist toggles.
+
 ## Verification & Quality Checks
 
 ```bash
-npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm run lint        # ESLint (eslint-config-next/core-web-vitals + typescript)
-npm test            # Vitest unit & API validation tests
-npm run build       # Production Next.js build
+npm run typecheck      # Strict TypeScript check (tsc --noEmit)
+npm run lint           # ESLint (eslint-config-next/core-web-vitals + typescript)
+npm run test:coverage  # Vitest unit, mocked API route, rate-limit, and DOM accessibility tests
+npm run build          # Production Next.js build
 ```
 
 ---

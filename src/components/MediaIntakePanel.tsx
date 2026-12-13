@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines,
   ImagePlus,
@@ -78,8 +79,14 @@ export function MediaIntakePanel({
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
-  const imageAttachments = attachments.filter((a) => a.modality === "image");
-  const audioAttachments = attachments.filter((a) => a.modality === "audio");
+  const imageAttachments = useMemo(
+    () => attachments.filter((a) => a.modality === "image"),
+    [attachments],
+  );
+  const audioAttachments = useMemo(
+    () => attachments.filter((a) => a.modality === "audio"),
+    [attachments],
+  );
 
   const stopAudioCleanup = useCallback(() => {
     if (timerRef.current) {
@@ -339,6 +346,7 @@ export function MediaIntakePanel({
               <button
                 key={scenario.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onSelectScenario(scenario.id)}
                 className={`calm-transition flex flex-col items-start rounded-[10px] border px-3 py-2 text-left ${
                   active
@@ -405,10 +413,17 @@ export function MediaIntakePanel({
         </div>
 
         <div className="sm:col-span-5">
-          <span className="block text-[12px] font-medium text-[var(--text-secondary)]">
+          <span
+            id="brief-lang-group-label"
+            className="block text-[12px] font-medium text-[var(--text-secondary)]"
+          >
             {copy.reportLangLabel}
           </span>
-          <div className="mt-1 grid grid-cols-3 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-0.5">
+          <div
+            role="group"
+            aria-labelledby="brief-lang-group-label"
+            className="mt-1 grid grid-cols-3 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-0.5"
+          >
             {(
               [
                 { id: "en", label: "EN" },
@@ -419,6 +434,7 @@ export function MediaIntakePanel({
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={reportLanguage === opt.id}
                 onClick={() => onReportLanguageChange(opt.id)}
                 className={`calm-transition rounded-[6px] py-1.5 text-[12px] font-medium ${
                   reportLanguage === opt.id
@@ -532,14 +548,19 @@ export function MediaIntakePanel({
           </div>
 
           {isRecording && (
-            <div className="mt-3 flex items-center gap-3 rounded-[8px] border border-[#b91c1c]/25 bg-[#fef2f2] px-3 py-2">
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-3 flex items-center gap-3 rounded-[8px] border border-[#b91c1c]/25 bg-[#fef2f2] px-3 py-2"
+            >
               <span className="text-[12px] font-medium text-[#991b1b]">
-                {copy.recordingActive}
+                {copy.recordingActive} ({formatDuration(recordingSeconds)})
               </span>
               <canvas
                 ref={canvasRef}
                 width={180}
                 height={26}
+                aria-hidden="true"
                 className="ml-auto h-[26px] w-[180px]"
               />
             </div>
@@ -554,10 +575,12 @@ export function MediaIntakePanel({
                 key={img.id}
                 className="group relative overflow-hidden rounded-[10px] border border-[var(--border-hairline)] bg-white"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   src={`data:${img.mimeType};base64,${img.base64Data}`}
                   alt={img.name}
+                  width={320}
+                  height={160}
+                  unoptimized
                   className="h-24 w-full object-cover"
                 />
                 <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">

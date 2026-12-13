@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiKeyModal } from "@/components/ApiKeyModal";
 import { HeaderBar } from "@/components/HeaderBar";
 import { MediaIntakePanel } from "@/components/MediaIntakePanel";
@@ -8,7 +8,7 @@ import { TriageDossier } from "@/components/TriageDossier";
 import { DEFAULT_GEMINI_MODEL } from "@/lib/gemini-triage";
 import { fetchSampleAttachment } from "@/lib/media-utils";
 import { matchVerifiedResources } from "@/lib/resource-matcher";
-import { SAMPLE_SCENARIOS, buildPreviewResponse } from "@/lib/sample-scenarios";
+import { SAMPLE_SCENARIOS, SAMPLE_SCENARIO_MAP, buildPreviewResponse } from "@/lib/sample-scenarios";
 import type {
   AnalyzeResponsePayload,
   MediaAttachmentPayload,
@@ -48,6 +48,8 @@ export function WorkspaceShell({
   );
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusAnnouncement, setStatusAnnouncement] = useState("");
+  const analyzeAbortRef = useRef<AbortController | null>(null);
 
   const geminiConfigured = serverConfigured || sessionApiKey.trim().length >= 10;
 
@@ -127,7 +129,7 @@ export function WorkspaceShell({
 
   const handleSelectScenario = useCallback(
     async (scenarioId: string) => {
-      const scenario = SAMPLE_SCENARIOS.find((s) => s.id === scenarioId);
+      const scenario = SAMPLE_SCENARIO_MAP.get(scenarioId);
       if (!scenario) return;
 
       setErrorMessage(null);
@@ -171,9 +173,10 @@ export function WorkspaceShell({
 
     if (!geminiConfigured) {
       if (activeScenarioId) {
-        const scenario = SAMPLE_SCENARIOS.find((s) => s.id === activeScenarioId);
+        const scenario = SAMPLE_SCENARIO_MAP.get(activeScenarioId);
         if (scenario && scenario.text.trim() === text.trim()) {
           setDossier(buildPreviewResponse(scenario.id, region, reportLanguage));
+          setStatusAnnouncement("Loaded reference preview dossier.");
           return;
         }
       }
@@ -186,10 +189,16 @@ export function WorkspaceShell({
       return;
     }
 
+    analyzeAbortRef.current?.abort();
+    const controller = new AbortController();
+    analyzeAbortRef.current = controller;
+
     setIsAnalyzing(true);
+    setStatusAnnouncement("Running multimodal Gemini analysis...");
     try {
       const response = await fetch("/api/analyze", {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           ...(sessionApiKey ? { "x-gemini-api-key": sessionApiKey } : {}),
@@ -207,14 +216,23 @@ export function WorkspaceShell({
       const payload = (await response.json()) as AnalyzeResponsePayload & { error?: string };
       if (!response.ok || !payload.report) {
         setErrorMessage(payload.error ?? "Unable to complete Gemini triage analysis.");
+        setStatusAnnouncement("Analysis failed.");
         return;
       }
 
       setDossier(payload);
-    } catch {
+      setStatusAnnouncement(`Triage dossier ready: ${payload.report.incidentTitle}`);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
       setErrorMessage("Network error while contacting Gemini triage API.");
+      setStatusAnnouncement("Analysis failed due to network error.");
     } finally {
-      setIsAnalyzing(false);
+      if (analyzeAbortRef.current === controller) {
+        analyzeAbortRef.current = null;
+        setIsAnalyzing(false);
+      }
     }
   }, [
     activeModel,
@@ -230,12 +248,16 @@ export function WorkspaceShell({
   ]);
 
   const handleReset = useCallback(() => {
+    analyzeAbortRef.current?.abort();
+    analyzeAbortRef.current = null;
+    setIsAnalyzing(false);
     setActiveScenarioId(null);
     setText("");
     setLocationText("");
     setAttachments([]);
     setDossier(null);
     setErrorMessage(null);
+    setStatusAnnouncement("Workspace reset.");
   }, []);
 
   const handleSaveSettings = useCallback(
@@ -254,6 +276,17 @@ export function WorkspaceShell({
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[8px] focus:bg-[#1f1b16] focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-white"
+      >
+        Skip to main workspace
+      </a>
+
+      <div className="sr-only" role="status" aria-live="polite">
+        {statusAnnouncement}
+      </div>
+
       <HeaderBar
         uiLocale={uiLocale}
         onUiLocaleChange={setUiLocale}
@@ -264,7 +297,11 @@ export function WorkspaceShell({
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1480px] px-4 py-6 sm:px-6 lg:px-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-[1480px] px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
+      >
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           <div className="lg:col-span-5 xl:col-span-4">
             <MediaIntakePanel

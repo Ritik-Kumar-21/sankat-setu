@@ -6,6 +6,9 @@ import {
   resolveGeminiApiKey,
   resolveGeminiModel,
 } from "@/lib/gemini-triage";
+import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
+
+const HEALTH_CHECK_RATE_LIMIT = { windowMs: 60_000, maxRequests: 30 };
 
 export async function GET(request: Request) {
   const serverKey = resolveGeminiApiKey(null);
@@ -22,10 +25,22 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const clientId = getClientIdentifier(request);
+  const limitCheck = checkRateLimit(`health:${clientId}`, HEALTH_CHECK_RATE_LIMIT);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many key verification checks. Wait a moment and retry." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limitCheck.retryAfterSeconds) },
+      },
+    );
+  }
+
   const apiKey = resolveGeminiApiKey(request.headers.get("x-gemini-api-key"));
   if (!apiKey) {
     return NextResponse.json(
-      { ok: false, error: "No Gemini API key provided." },
+      { ok: false, error: "No valid Gemini API key provided." },
       { status: 400 },
     );
   }

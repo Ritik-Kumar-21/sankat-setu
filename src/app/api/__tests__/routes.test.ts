@@ -1,0 +1,327 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetRateLimitStore } from "@/lib/rate-limit";
+import { SAMPLE_SCENARIOS } from "@/lib/sample-scenarios";
+
+const generateContentMock = vi.fn();
+const listModelsMock = vi.fn();
+
+vi.mock("@google/genai", async () => {
+  const actual = await vi.importActual<typeof import("@google/genai")>("@google/genai");
+  return {
+    ...actual,
+    GoogleGenAI: class MockGoogleGenAI {
+      models = {
+        generateContent: generateContentMock,
+        list: listModelsMock,
+      };
+    },
+  };
+});
+
+import { POST as analyzePost } from "@/app/api/analyze/route";
+import { POST as followupPost } from "@/app/api/followup/route";
+import { GET as healthGet, POST as healthPost } from "@/app/api/health/route";
+
+const VALID_API_KEY = "AIzaSyMockedValidKeyForTests123456";
+
+describe("API routes with mocked Gemini SDK", () => {
+  beforeEach(() => {
+    resetRateLimitStore();
+    generateContentMock.mockReset();
+    listModelsMock.mockReset();
+  });
+
+  it("POST /api/analyze transforms multimodal inputs into verified dossier", async () => {
+    const sampleReport = SAMPLE_SCENARIOS[0]!.previewReport;
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify(sampleReport),
+    });
+
+    const req = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": VALID_API_KEY,
+        "x-forwarded-for": "192.0.2.10",
+      },
+      body: JSON.stringify({
+        text: "Children are stuck near the school, roads are blocked and water levels are rising.",
+        locationText: "",
+        region: "IN",
+        reportLanguage: "bilingual",
+        attachments: [
+          {
+            id: "img-1",
+            name: "flood.jpg",
+            modality: "image",
+            mimeType: "image/jpeg",
+            base64Data: "ZmFrZWltYWdl",
+            sizeBytes: 1200,
+          },
+        ],
+      }),
+    });
+
+    const res = await analyzePost(req);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      report: { urgency: string };
+      matchedResources: Array<{ id: string }>;
+      metadata: { mode: string; inputSummary: { imageCount: number } };
+    };
+
+    expect(json.metadata.mode).toBe("live_gemini");
+    expect(json.metadata.inputSummary.imageCount).toBe(1);
+    expect(json.report.urgency).toBe("CRITICAL");
+    expect(json.matchedResources.some((r) => r.id === "in-erss-112")).toBe(true);
+    expect(generateContentMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("POST /api/analyze rejects malformed Base64 attachment injection", async () => {
+    const req = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": VALID_API_KEY,
+      },
+      body: JSON.stringify({
+        text: "Help",
+        attachments: [
+          {
+            id: "bad-1",
+            name: "bad.png",
+            modality: "image",
+            mimeType: "image/png",
+            base64Data: "<script>alert(1)</script>",
+            sizeBytes: 100,
+          },
+        ],
+      }),
+    });
+
+    const res = await analyzePost(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("POST /api/analyze returns 413 when content-length exceeds 16 MB", async () => {
+    const req = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "content-length": String(20 * 1024 * 1024),
+      },
+      body: JSON.stringify({ text: "hello" }),
+    });
+
+    const res = await analyzePost(req);
+    expect(res.status).toBe(413);
+  });
+
+  it("POST /api/analyze maps malformed model JSON to 502 SCHEMA_VALIDATION_FAILED", async () => {
+    generateContentMock.mockResolvedValueOnce({ text: "{invalid-json" });
+
+    const req = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": VALID_API_KEY,
+        "x-forwarded-for": "192.0.2.20",
+      },
+      body: JSON.stringify({
+        text: "Emergency",
+        attachments: [],
+      }),
+    });
+
+    const res = await analyzePost(req);
+    expect(res.status).toBe(502);
+    const json = (await res.json()) as { code: string };
+    expect(json.code).toBe("SCHEMA_VALIDATION_FAILED");
+  });
+
+  it("POST /api/analyze enforces sliding-window rate limit (429)", async () => {
+    const sampleReport = SAMPLE_SCENARIOS[0]!.previewReport;
+    generateContentMock.mockResolvedValue({ text: JSON.stringify(sampleReport) });
+
+    for (let i = 0; i < 20; i++) {
+      const okReq = new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.99",
+        },
+        body: JSON.stringify({ text: "Emergency", attachments: [] }),
+      });
+      const okRes = await analyzePost(okReq);
+      expect(okRes.status).toBe(200);
+    }
+
+    const throttledReq = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": VALID_API_KEY,
+        "x-forwarded-for": "192.0.2.99",
+      },
+      body: JSON.stringify({ text: "Emergency", attachments: [] }),
+    });
+    const throttledRes = await analyzePost(throttledReq);
+    expect(throttledRes.status).toBe(429);
+    expect(throttledRes.headers.get("Retry-After")).toBeTruthy();
+  });
+
+  it("POST /api/followup returns updated steps and bilingual call scripts", async () => {
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        updatedSituationSummary: "14 children moved to second floor; water at waist depth.",
+        urgencyChangedTo: "CRITICAL",
+        newImmediateSteps: [
+          {
+            title: "Stay on second floor",
+            detail: "Keep children away from ground-level stairwells.",
+            rationale: "Prevents contact with rising floodwater.",
+          },
+        ],
+        updatedCallScript: {
+          english: "14 children safe on 2nd floor, waist-deep water outside.",
+          hindi: "14 बच्चे दूसरी मंजिल पर सुरक्षित हैं, बाहर कमर तक पानी है।",
+        },
+        clarificationAnswer: "Inform 112 of the exact floor and total headcount.",
+        stillUnverified: ["Exact street landmark"],
+      }),
+    });
+
+    const req = new Request("http://localhost/api/followup", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": VALID_API_KEY,
+        "x-forwarded-for": "192.0.2.50",
+      },
+      body: JSON.stringify({
+        report: SAMPLE_SCENARIOS[0]!.previewReport,
+        updateText: "14 children moved upstairs, what should I tell 112?",
+        reportLanguage: "bilingual",
+      }),
+    });
+
+    const res = await followupPost(req);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { update: { urgencyChangedTo: string } };
+    expect(json.update.urgencyChangedTo).toBe("CRITICAL");
+  });
+
+  it("GET & POST /api/health report configuration status and verify keys", async () => {
+    const getReq = new Request("http://localhost/api/health", {
+      headers: { "x-gemini-api-key": VALID_API_KEY },
+    });
+    const getRes = await healthGet(getReq);
+    expect(getRes.status).toBe(200);
+    const getJson = (await getRes.json()) as { geminiConfigured: boolean; keySource: string };
+    expect(getJson.geminiConfigured).toBe(true);
+    expect(getJson.keySource).toBe("session_header");
+
+    listModelsMock.mockResolvedValueOnce({
+      async *[Symbol.asyncIterator]() {
+        yield { name: "models/gemini-4-hydrogen" };
+        yield { name: "models/gemini-4-neon" };
+      },
+    });
+
+    const postReq = new Request("http://localhost/api/health", {
+      method: "POST",
+      headers: {
+        "x-gemini-api-key": VALID_API_KEY,
+        "x-forwarded-for": "192.0.2.77",
+      },
+    });
+    const postRes = await healthPost(postReq);
+    expect(postRes.status).toBe(200);
+    const postJson = (await postRes.json()) as { ok: boolean; availableModels: string[] };
+    expect(postJson.ok).toBe(true);
+    expect(postJson.availableModels).toEqual(["gemini-4-hydrogen", "gemini-4-neon"]);
+
+    // Missing key -> 400
+    const noKeyRes = await healthPost(
+      new Request("http://localhost/api/health", {
+        method: "POST",
+        headers: { "x-forwarded-for": "192.0.2.78" },
+      }),
+    );
+    expect(noKeyRes.status).toBe(400);
+
+    // Rejected key -> 401
+    listModelsMock.mockRejectedValueOnce(new Error("API_KEY_INVALID"));
+    const badKeyRes = await healthPost(
+      new Request("http://localhost/api/health", {
+        method: "POST",
+        headers: {
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.79",
+        },
+      }),
+    );
+    expect(badKeyRes.status).toBe(401);
+  });
+
+  it("maps Gemini upstream 401/429/404 errors and validates /api/followup failures", async () => {
+    generateContentMock.mockRejectedValueOnce(new Error("403 PERMISSION_DENIED api key"));
+    const unauthRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.81",
+        },
+        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+      }),
+    );
+    expect(unauthRes.status).toBe(401);
+
+    generateContentMock.mockRejectedValueOnce(new Error("429 RESOURCE_EXHAUSTED quota"));
+    const quotaRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.82",
+        },
+        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+      }),
+    );
+    expect(quotaRes.status).toBe(429);
+
+    generateContentMock.mockRejectedValueOnce(new Error("404 model not found"));
+    const modelRes = await analyzePost(
+      new Request("http://localhost/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.83",
+        },
+        body: JSON.stringify({ text: "Flooded school", attachments: [] }),
+      }),
+    );
+    expect(modelRes.status).toBe(400);
+
+    // Follow-up missing key -> 401
+    const followNoKey = await followupPost(
+      new Request("http://localhost/api/followup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "192.0.2.84",
+        },
+        body: JSON.stringify({
+          report: SAMPLE_SCENARIOS[0]!.previewReport,
+          updateText: "Water rising faster",
+        }),
+      }),
+    );
+    expect(followNoKey.status).toBe(401);
+  });
+});

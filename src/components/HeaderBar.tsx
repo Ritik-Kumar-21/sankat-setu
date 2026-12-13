@@ -89,6 +89,7 @@ export function HeaderBar({
             </span>
             <button
               type="button"
+              aria-pressed={uiLocale === "en"}
               onClick={() => onUiLocaleChange("en")}
               className={`calm-transition rounded-[6px] px-2.5 py-1 text-[13px] font-medium ${
                 uiLocale === "en"
@@ -100,6 +101,7 @@ export function HeaderBar({
             </button>
             <button
               type="button"
+              aria-pressed={uiLocale === "hi"}
               onClick={() => onUiLocaleChange("hi")}
               className={`calm-transition rounded-[6px] px-2.5 py-1 text-[13px] font-medium ${
                 uiLocale === "hi"

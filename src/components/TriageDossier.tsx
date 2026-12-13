@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -22,6 +22,7 @@ import {
   Square,
 } from "lucide-react";
 import { VERIFIED_RESOURCES } from "@/data/verified-resources";
+import { sanitizeTelHref } from "@/lib/api-helpers";
 import {
   UI_COPY,
   URGENCY_META,
@@ -81,6 +82,7 @@ export function TriageDossier({
   const [followUpLoading, setFollowUpLoading] = useState(false);
   const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [followUpResult, setFollowUpResult] = useState<FollowUpUpdatePayload | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   async function copyText(id: string, value: string) {
     try {
@@ -147,6 +149,23 @@ export function TriageDossier({
     }
   }
 
+  const whatsappPreview = useMemo(
+    () => (data ? formatWhatsAppDispatch(data, shareLang) : ""),
+    [data, shareLang],
+  );
+  const markdownPreview = useMemo(
+    () => (data ? formatMarkdownReport(data) : ""),
+    [data],
+  );
+
+  const directoryForRegion = useMemo(
+    () =>
+      VERIFIED_RESOURCES.filter(
+        (item) => item.region === region || item.region === "GLOBAL",
+      ),
+    [region],
+  );
+
   if (!data) {
     return (
       <section className="flex min-h-[540px] flex-col justify-between rounded-[16px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 sm:p-8">
@@ -205,12 +224,33 @@ export function TriageDossier({
     (_, idx) => completedSteps[`imm-${idx}`],
   ).length;
 
-  const whatsappPreview = formatWhatsAppDispatch(data, shareLang);
-  const markdownPreview = formatMarkdownReport(data);
+  const tabs: Array<{ id: DossierTab; label: string }> = [
+    { id: "summary", label: copy.tabSummary },
+    { id: "evidence", label: copy.tabEvidence },
+    {
+      id: "resources",
+      label: `${copy.tabResources} (${matchedResources.length})`,
+    },
+    { id: "report", label: copy.tabReport },
+    { id: "followup", label: copy.tabFollowup },
+  ];
 
-  const directoryForRegion = VERIFIED_RESOURCES.filter(
-    (item) => item.region === region || item.region === "GLOBAL",
-  );
+  function handleTabKeyDown(event: React.KeyboardEvent, index: number) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = tabs.length - 1;
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const targetTab = tabs[nextIndex];
+      if (targetTab) {
+        setActiveTab(targetTab.id);
+        tabRefs.current[nextIndex]?.focus();
+      }
+    }
+  }
 
   return (
     <section className="print-full animate-enter flex flex-col rounded-[16px] border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[0_1px_3px_rgba(31,27,22,0.04)]">
@@ -266,7 +306,7 @@ export function TriageDossier({
 
           {primaryContact?.phone && (
             <a
-              href={`tel:${primaryContact.phone}`}
+              href={sanitizeTelHref(primaryContact.phone)}
               className="calm-transition inline-flex items-center gap-2 rounded-[8px] bg-[#1f1b16] px-3 py-1.5 font-mono-tabular text-[13px] font-medium text-[#fdfbf7] hover:bg-[#352f28]"
             >
               <Phone className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -322,28 +362,27 @@ export function TriageDossier({
       </div>
 
       {/* Navigation Tabs */}
-      <nav
+      <div
+        role="tablist"
         aria-label="Triage sections"
         className="no-print flex overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-page)] px-4 sm:px-6"
       >
-        {(
-          [
-            { id: "summary", label: copy.tabSummary },
-            { id: "evidence", label: copy.tabEvidence },
-            {
-              id: "resources",
-              label: `${copy.tabResources} (${matchedResources.length})`,
-            },
-            { id: "report", label: copy.tabReport },
-            { id: "followup", label: copy.tabFollowup },
-          ] as const
-        ).map((tab) => {
+        {tabs.map((tab, idx) => {
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              id={`tab-${tab.id}`}
+              role="tab"
+              aria-selected={active}
+              aria-controls={`panel-${tab.id}`}
+              tabIndex={active ? 0 : -1}
               type="button"
               onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
               className={`calm-transition shrink-0 border-b-2 px-3.5 py-3 text-[13px] font-medium ${
                 active
                   ? "border-[var(--accent)] text-[var(--text-primary)]"
@@ -354,10 +393,15 @@ export function TriageDossier({
             </button>
           );
         })}
-      </nav>
+      </div>
 
       {/* Tab Content */}
-      <div className="p-5 sm:p-6">
+      <div
+        role="tabpanel"
+        id={`panel-${activeTab}`}
+        aria-labelledby={`tab-${activeTab}`}
+        className="p-5 sm:p-6"
+      >
         {activeTab === "summary" && (
           <div className="space-y-6">
             {/* Immediate Steps Checklist */}
@@ -378,6 +422,8 @@ export function TriageDossier({
                     <button
                       key={key}
                       type="button"
+                      role="checkbox"
+                      aria-checked={checked}
                       onClick={() => toggleStep(key)}
                       className={`calm-transition flex w-full items-start gap-3 rounded-[12px] border p-3.5 text-left ${
                         checked
@@ -704,7 +750,8 @@ export function TriageDossier({
 
                       {res.phone && (
                         <a
-                          href={`tel:${res.phone}`}
+                          href={sanitizeTelHref(res.phone)}
+                          aria-label={`Call ${res.name} at ${res.phone}`}
                           className="calm-transition shrink-0 rounded-[8px] bg-[#1f1b16] px-3 py-1.5 font-mono-tabular text-[14px] font-medium text-[#fdfbf7] hover:bg-[#352f28]"
                         >
                           {res.phone}
@@ -742,6 +789,7 @@ export function TriageDossier({
                       href={res.website}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label={`Visit ${res.name} official site (opens in new tab)`}
                       className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
                     >
                       <span>{res.website.replace(/^https?:\/\//, "")}</span>

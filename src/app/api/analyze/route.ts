@@ -1,25 +1,41 @@
 import { NextResponse } from "next/server";
+import { handleRouteError, parseBoundedJson } from "@/lib/api-helpers";
 import {
   AnalyzeRequestSchema,
-  GeminiServiceError,
   resolveGeminiApiKey,
   resolveGeminiModel,
   runMultimodalTriage,
 } from "@/lib/gemini-triage";
+import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { matchVerifiedResources } from "@/lib/resource-matcher";
 import type { AnalyzeResponsePayload } from "@/lib/types";
 
 export const maxDuration = 60;
 
+const MAX_ANALYZE_BODY_BYTES = 16 * 1024 * 1024;
+const ANALYZE_RATE_LIMIT = { windowMs: 60_000, maxRequests: 20 };
+
 export async function POST(request: Request) {
+  const clientId = getClientIdentifier(request);
+  const limitCheck = checkRateLimit(`analyze:${clientId}`, ANALYZE_RATE_LIMIT);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: "Too many analysis requests. Please wait a moment and retry.",
+        code: "RATE_LIMITED",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limitCheck.retryAfterSeconds) },
+      },
+    );
+  }
+
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body.", code: "INVALID_JSON" },
-      { status: 400 },
-    );
+    body = await parseBoundedJson(request, MAX_ANALYZE_BODY_BYTES);
+  } catch (error) {
+    return handleRouteError(error, "Invalid request body.");
   }
 
   const parsed = AnalyzeRequestSchema.safeParse(body);
@@ -61,8 +77,12 @@ export async function POST(request: Request) {
       urgency: report.urgency,
     });
 
-    const imageCount = payload.attachments.filter((a) => a.modality === "image").length;
-    const audioCount = payload.attachments.filter((a) => a.modality === "audio").length;
+    let imageCount = 0;
+    let audioCount = 0;
+    for (const attachment of payload.attachments) {
+      if (attachment.modality === "image") imageCount += 1;
+      else audioCount += 1;
+    }
 
     const responseBody: AnalyzeResponsePayload = {
       report,
@@ -83,16 +103,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json(responseBody, { status: 200 });
   } catch (error) {
-    if (error instanceof GeminiServiceError) {
-      return NextResponse.json(
-        { error: error.message, code: error.code },
-        { status: error.statusCode },
-      );
-    }
-
-    return NextResponse.json(
-      { error: "Unexpected server error during triage analysis.", code: "INTERNAL_ERROR" },
-      { status: 500 },
-    );
+    return handleRouteError(error, "Unexpected server error during triage analysis.");
   }
 }
