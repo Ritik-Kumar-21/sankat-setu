@@ -1,13 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Info, Loader2, MapPin, Phone, ShieldAlert, ShieldCheck } from "lucide-react";
 import {
   DossierOverviewTab,
   URGENCY_STYLES,
 } from "@/components/dossier/DossierOverviewTab";
-import { sanitizeTelHref } from "@/lib/api-helpers";
+import { sanitizeTelHref } from "@/lib/errors";
 import {
   UI_COPY,
   URGENCY_META,
@@ -42,7 +42,7 @@ function TabLoadingFallback() {
   return (
     <div className="flex items-center gap-2 py-8 text-[13px] text-[var(--text-secondary)]">
       <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" aria-hidden="true" />
-      <span>Loading section...</span>
+      <span>...</span>
     </div>
   );
 }
@@ -77,12 +77,25 @@ export function TriageDossier({
   const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyText = useCallback(async (id: string, value: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(
+        () => setCopiedId((prev) => (prev === id ? null : prev)),
+        1800,
+      );
     } catch {
       // Clipboard blocked in restricted browser contexts
     }
@@ -108,12 +121,12 @@ export function TriageDossier({
             <span>{copy.analyzingAction}</span>
           </div>
           <h2 className="text-[20px] font-medium text-[var(--text-primary)]">
-            Processing multimodal inputs with Gemini ({activeModel})
+            {copy.analyzingHeading} ({activeModel})
           </h2>
           <ol className="space-y-2 text-[13px] text-[var(--text-secondary)]">
-            <li>1. Inspecting text, images, screenshots, and audio recordings</li>
-            <li>2. Separating direct observations from AI-inferred safety hazards</li>
-            <li>3. Matching verified statutory helplines and humanitarian NGOs</li>
+            <li>{copy.analyzingStep1}</li>
+            <li>{copy.analyzingStep2}</li>
+            <li>{copy.analyzingStep3}</li>
           </ol>
         </div>
         <p className="border-t border-[var(--border-hairline)] pt-4 text-[12px] text-[var(--text-muted)]">
@@ -141,26 +154,26 @@ export function TriageDossier({
           <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3">
             <div className="rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-page)] p-3.5">
               <p className="text-[12px] font-semibold text-[var(--text-primary)]">
-                1. Multimodal intake
+                {copy.emptyStep1Title}
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                Reads Hindi, Hinglish, and English text, street photos, screenshots, and voice memos.
+                {copy.emptyStep1Body}
               </p>
             </div>
             <div className="rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-page)] p-3.5">
               <p className="text-[12px] font-semibold text-[var(--text-primary)]">
-                2. Fact vs. inference
+                {copy.emptyStep2Title}
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                Separates direct input evidence from AI hazard hypotheses and unanswered gaps.
+                {copy.emptyStep2Body}
               </p>
             </div>
             <div className="rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-page)] p-3.5">
               <p className="text-[12px] font-semibold text-[var(--text-primary)]">
-                3. Verified bridge
+                {copy.emptyStep3Title}
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                Matches strictly against verified statutory helplines and established NGOs.
+                {copy.emptyStep3Body}
               </p>
             </div>
           </div>
@@ -227,13 +240,23 @@ export function TriageDossier({
         </div>
       )}
 
-      {report.urgency === "CRITICAL" && (
-        <div className="no-print flex items-center gap-2.5 border-b border-[#b91c1c]/20 bg-[#fef2f2] px-5 py-2.5 text-[12px] font-medium text-[#991b1b]">
+      {(report.urgency === "CRITICAL" || report.urgency === "HIGH") && (
+        <div
+          className={`no-print flex items-center gap-2.5 border-b px-5 py-2.5 text-[12px] font-medium ${
+            report.urgency === "CRITICAL"
+              ? "border-[#b91c1c]/20 bg-[#fef2f2] text-[#991b1b]"
+              : "border-[#b45309]/20 bg-[#fffbeb] text-[#92400e]"
+          }`}
+        >
           <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>
-            {uiLocale === "hi"
-              ? "गंभीर आपातकाल: AI विश्लेषण आधिकारिक मदद का विकल्प नहीं है। तुरंत 112 या स्थानीय आपात सेवा पर कॉल करें।"
-              : "Critical priority: AI triage does not replace professional emergency responders. Call 112 (India), 911 (US), or local statutory emergency dispatch immediately."}
+            {report.urgency === "CRITICAL"
+              ? uiLocale === "hi"
+                ? "गंभीर आपातकाल: AI विश्लेषण आधिकारिक मदद का विकल्प नहीं है। तुरंत 112 या स्थानीय आपात सेवा पर कॉल करें।"
+                : "Critical priority: AI triage does not replace professional emergency responders. Call 112 (India), 911 (US), or local statutory emergency dispatch immediately."
+              : uiLocale === "hi"
+                ? "उच्च प्राथमिकता: AI सुझाव पेशेवर आपात सेवाओं का विकल्प नहीं हैं। कृपया नीचे दिए गए सत्यापित नंबरों पर शीघ्र संपर्क करें।"
+                : "High priority: AI suggestions do not replace professional responders. Contact verified statutory authorities promptly and verify local hazards on site."}
           </span>
         </div>
       )}
@@ -303,6 +326,15 @@ export function TriageDossier({
           </p>
         )}
 
+        {report.urgencyRationale && (
+          <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+            <span className="font-medium text-[var(--text-primary)]">
+              {uiLocale === "hi" ? "तात्कालिकता आधार: " : "Urgency basis: "}
+            </span>
+            {report.urgencyRationale}
+          </p>
+        )}
+
         {/* Meta strip */}
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--border-hairline)] pt-3 text-[12px] text-[var(--text-secondary)]">
           <span className="inline-flex items-center gap-1.5">
@@ -320,13 +352,18 @@ export function TriageDossier({
           <span>
             {uiLocale === "hi" ? "भाषाएँ:" : "Detected:"} {report.detectedLanguages.join(", ")}
           </span>
+          {report.locationSummary.extractedLandmarks.length > 0 && (
+            <span>
+              {copy.landmarksPrefix}: {report.locationSummary.extractedLandmarks.join(" · ")}
+            </span>
+          )}
         </div>
       </div>
 
       {/* Navigation Tabs */}
       <div
         role="tablist"
-        aria-label="Triage sections"
+        aria-label={uiLocale === "hi" ? "विश्लेषण अनुभाग" : "Triage sections"}
         className="no-print flex overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-page)] px-4 sm:px-6"
       >
         {tabs.map((tab, idx) => {
@@ -384,6 +421,7 @@ export function TriageDossier({
             uiLocale={uiLocale}
             region={region}
             matchedResources={matchedResources}
+            authorityRoles={report.authorityRolesToContact}
           />
         )}
 

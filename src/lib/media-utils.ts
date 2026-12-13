@@ -1,10 +1,61 @@
+import {
+  CLIENT_ALLOWED_AUDIO_MIME_TYPES,
+  CLIENT_ALLOWED_IMAGE_MIME_TYPES,
+} from "@/lib/models";
 import type { MediaAttachmentPayload } from "@/lib/types";
 
 export const MAX_IMAGE_FILES = 4;
 export const MAX_AUDIO_FILES = 2;
 export const MAX_SINGLE_FILE_BYTES = 8 * 1024 * 1024;
 const IMAGE_OPTIMIZE_THRESHOLD_BYTES = 350 * 1024;
+const PNG_TO_JPEG_THRESHOLD_BYTES = 900 * 1024;
 const MAX_IMAGE_DIMENSION = 1200;
+
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  wav: "audio/wav",
+  webm: "audio/webm",
+  ogg: "audio/ogg",
+  opus: "audio/opus",
+  mp3: "audio/mpeg",
+  m4a: "audio/m4a",
+  mp4: "audio/mp4",
+  aac: "audio/aac",
+};
+
+export function inferSupportedMimeFromFile(
+  file: Pick<File, "name" | "type">,
+): { modality: "image" | "audio"; mimeType: string } | null {
+  const rawMime = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (CLIENT_ALLOWED_IMAGE_MIME_TYPES.has(rawMime)) {
+    return { modality: "image", mimeType: rawMime === "image/jpg" ? "image/jpeg" : rawMime };
+  }
+  if (CLIENT_ALLOWED_AUDIO_MIME_TYPES.has(rawMime)) {
+    return { modality: "audio", mimeType: rawMime };
+  }
+
+  // Only fall back to extension matching when browser omits MIME (e.g., certain mobile/drag inputs)
+  if (!rawMime) {
+    const ext = file.name.split(".").pop()?.trim().toLowerCase() ?? "";
+    const inferred = EXTENSION_MIME_MAP[ext];
+    if (inferred && CLIENT_ALLOWED_IMAGE_MIME_TYPES.has(inferred)) {
+      return { modality: "image", mimeType: inferred };
+    }
+    if (inferred && CLIENT_ALLOWED_AUDIO_MIME_TYPES.has(inferred)) {
+      return { modality: "audio", mimeType: inferred };
+    }
+  }
+
+  return null;
+}
+
+export function isSafeDataImageMime(mimeType: string): boolean {
+  return CLIENT_ALLOWED_IMAGE_MIME_TYPES.has(mimeType.split(";")[0]?.trim().toLowerCase() ?? "");
+}
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -81,10 +132,16 @@ async function optimizeImageBlob(
       return { blob, mimeType: mimeType || "image/jpeg" };
     }
 
+    const useJpegForLargePng = mimeType === "image/png" && blob.size > PNG_TO_JPEG_THRESHOLD_BYTES;
+    const targetMime = mimeType === "image/png" && !useJpegForLargePng ? "image/png" : "image/jpeg";
+    if (targetMime === "image/jpeg") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+    }
+
     ctx.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
 
-    const targetMime = mimeType === "image/png" ? "image/png" : "image/jpeg";
     const compressed = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, targetMime, 0.85),
     );
@@ -106,11 +163,15 @@ export async function fileToAttachment(
     throw new Error(`"${file.name}" exceeds the 8 MB per-file limit.`);
   }
 
+  const detected = inferSupportedMimeFromFile(file);
+  if (file.type.trim() && (!detected || detected.modality !== modality)) {
+    throw new Error(`Unsupported ${modality} file type: ${file.name}`);
+  }
+
   let targetBlob: Blob = file;
   let cleanMime =
-    (file.type || (modality === "image" ? "image/png" : "audio/webm"))
-      .split(";")[0]
-      ?.trim() || "application/octet-stream";
+    detected?.mimeType ??
+    (modality === "image" ? "image/png" : "audio/webm");
 
   if (modality === "image") {
     const optimized = await optimizeImageBlob(file, cleanMime);
@@ -135,8 +196,9 @@ export async function fetchSampleAttachment(params: {
   name: string;
   mimeType: string;
   modality: "image" | "audio";
+  signal?: AbortSignal;
 }): Promise<MediaAttachmentPayload> {
-  const response = await fetch(params.url);
+  const response = await fetch(params.url, { signal: params.signal });
   if (!response.ok) {
     throw new Error(`Unable to load sample media: ${params.name}`);
   }

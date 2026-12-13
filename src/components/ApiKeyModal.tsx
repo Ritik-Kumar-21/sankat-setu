@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, KeyRound, ShieldAlert, X } from "lucide-react";
-import { SUPPORTED_GEMINI_MODELS } from "@/lib/gemini-triage";
+import { SUPPORTED_GEMINI_MODELS } from "@/lib/models";
+import type { UiLocale } from "@/lib/types";
 
 interface ApiKeyModalProps {
   open: boolean;
@@ -11,6 +12,7 @@ interface ApiKeyModalProps {
   serverKeyConfigured: boolean;
   selectedModel: string;
   onSaveSettings: (params: { apiKey: string; model: string }) => void;
+  uiLocale?: UiLocale;
 }
 
 export function ApiKeyModal({
@@ -20,6 +22,7 @@ export function ApiKeyModal({
   serverKeyConfigured,
   selectedModel,
   onSaveSettings,
+  uiLocale = "en",
 }: ApiKeyModalProps) {
   const [draftKey, setDraftKey] = useState(sessionApiKey);
   const [draftModel, setDraftModel] = useState(selectedModel);
@@ -145,18 +148,20 @@ export function ApiKeyModal({
                 id="gemini-settings-title"
                 className="text-[16px] font-semibold text-[var(--text-primary)]"
               >
-                Gemini API configuration
+                {uiLocale === "hi" ? "जेमिनी API कॉन्फ़िगरेशन" : "Gemini API configuration"}
               </h2>
               <p id="gemini-settings-desc" className="text-[13px] text-[var(--text-secondary)]">
-                Configure live multimodal model and optional session key
+                {uiLocale === "hi"
+                  ? "लाइव बहु-माध्यम मॉडल और वैकल्पिक सत्र कुंजी चुनें"
+                  : "Configure live multimodal model and optional session key"}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close settings"
-            className="calm-transition rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)]"
+            aria-label={uiLocale === "hi" ? "सेटिंग्स बंद करें" : "Close settings"}
+            className="calm-transition inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -168,17 +173,27 @@ export function ApiKeyModal({
               {serverKeyConfigured ? (
                 <>
                   <CheckCircle2 className="h-4 w-4 text-[#16a34a]" strokeWidth={1.5} aria-hidden="true" />
-                  <span>Server environment GEMINI_API_KEY is configured</span>
+                  <span>
+                    {uiLocale === "hi"
+                      ? "सर्वर पर्यावरण में GEMINI_API_KEY सक्रिय है"
+                      : "Server environment GEMINI_API_KEY is configured"}
+                  </span>
                 </>
               ) : (
                 <>
                   <ShieldAlert className="h-4 w-4 text-[#b45309]" strokeWidth={1.5} aria-hidden="true" />
-                  <span>No server GEMINI_API_KEY found in .env.local</span>
+                  <span>
+                    {uiLocale === "hi"
+                      ? ".env.local में सर्वर GEMINI_API_KEY नहीं मिली"
+                      : "No server GEMINI_API_KEY found in .env.local"}
+                  </span>
                 </>
               )}
             </div>
             <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-              Session keys stay in browser sessionStorage only and are forwarded directly to the local Next.js API route without disk persistence.
+              {uiLocale === "hi"
+                ? "सत्र कुंजी केवल ब्राउज़र sessionStorage में रहती है और डिस्क पर सहेजे बिना सीधे स्थानीय Next.js API रूट को भेजी जाती है।"
+                : "Session keys stay in browser sessionStorage only and are forwarded directly to the local Next.js API route without disk persistence."}
             </p>
           </div>
 
@@ -187,7 +202,9 @@ export function ApiKeyModal({
               htmlFor="gemini-session-key"
               className="block text-[13px] font-medium text-[var(--text-primary)]"
             >
-              Session Gemini API key (optional if set in .env.local)
+              {uiLocale === "hi"
+                ? "सत्र जेमिनी API कुंजी (यदि .env.local में सेट है तो वैकल्पिक)"
+                : "Session Gemini API key (optional if set in .env.local)"}
             </label>
             <input
               ref={keyInputRef}
@@ -206,7 +223,7 @@ export function ApiKeyModal({
               htmlFor="gemini-model-select"
               className="block text-[13px] font-medium text-[var(--text-primary)]"
             >
-              Gemini model
+              {uiLocale === "hi" ? "जेमिनी मॉडल" : "Gemini model"}
             </label>
             <select
               id="gemini-model-select"

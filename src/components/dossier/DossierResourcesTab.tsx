@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Building2, ExternalLink, ShieldCheck } from "lucide-react";
 import { VERIFIED_RESOURCES } from "@/data/verified-resources";
-import { sanitizeTelHref } from "@/lib/api-helpers";
+import { sanitizeTelHref } from "@/lib/errors";
 import { UI_COPY, getLocalizedResourceTag } from "@/lib/i18n";
 import type { MatchedResource, RegionCode, UiLocale } from "@/lib/types";
 
@@ -9,12 +9,14 @@ interface DossierResourcesTabProps {
   uiLocale: UiLocale;
   region: RegionCode;
   matchedResources: MatchedResource[];
+  authorityRoles?: string[];
 }
 
 export function DossierResourcesTab({
   uiLocale,
   region,
   matchedResources,
+  authorityRoles = [],
 }: DossierResourcesTabProps) {
   const copy = UI_COPY[uiLocale];
   const [showAllDirectory, setShowAllDirectory] = useState(false);
@@ -37,6 +39,24 @@ export function DossierResourcesTab({
           {copy.verifiedContactsSubtitle}
         </p>
       </div>
+
+      {authorityRoles.length > 0 && (
+        <div className="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-raised)]/55 px-3.5 py-2.5">
+          <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+            {copy.authorityRolesTitle}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {authorityRoles.map((role, idx) => (
+              <span
+                key={idx}
+                className="rounded-[6px] border border-[var(--border-hairline)] bg-white px-2 py-0.5 text-[12px] text-[var(--text-secondary)]"
+              >
+                {role}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {matchedResources.map((res) => (
@@ -132,8 +152,8 @@ export function DossierResourcesTab({
           <Building2 className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
           <span>
             {showAllDirectory
-              ? `Hide full ${region} verified directory`
-              : `Browse full ${region} verified directory (${directoryForRegion.length})`}
+              ? `${copy.hideDirectoryPrefix} ${region} ${copy.directoryLabel}`
+              : `${copy.browseDirectoryPrefix} ${region} ${copy.directoryLabel} (${directoryForRegion.length})`}
           </span>
         </button>
 
@@ -143,13 +163,13 @@ export function DossierResourcesTab({
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-raised)]/60 text-[var(--text-secondary)]">
                   <th scope="col" className="px-3 py-2 font-medium">
-                    Organization / Service
+                    {copy.colOrganization}
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
-                    Number
+                    {copy.colNumber}
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
-                    Source
+                    {copy.colSource}
                   </th>
                 </tr>
               </thead>
@@ -163,7 +183,7 @@ export function DossierResourcesTab({
                       {uiLocale === "hi" ? item.nameHi : item.name}
                     </td>
                     <td className="px-3 py-2 font-mono-tabular text-[var(--text-primary)]">
-                      {item.phone ?? "Portal lookup"}
+                      {item.phone ?? copy.portalLookup}
                     </td>
                     <td className="px-3 py-2 text-[var(--text-secondary)]">
                       <a

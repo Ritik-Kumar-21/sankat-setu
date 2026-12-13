@@ -71,15 +71,30 @@ describe("api-helpers security guards", () => {
     expect(verifyMediaMagicBytes("audio/wav", spoofedHtmlB64)).toBe(false);
   });
 
-  it("enforces bounded JSON size even without Content-Length header", async () => {
-    const req = new Request("http://localhost/api/analyze", {
-      method: "POST",
-      body: JSON.stringify({ data: "x".repeat(500) }),
+  it("enforces bounded JSON size via incremental streaming even without Content-Length", async () => {
+    let chunksPulled = 0;
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksPulled += 1;
+        if (chunksPulled > 10) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(64).fill(97));
+      },
     });
-    await expect(parseBoundedJson(req, 100)).rejects.toMatchObject({
+    const streamReq = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      body: oversizedStream,
+      duplex: "half",
+    } as RequestInit);
+
+    await expect(parseBoundedJson(streamReq, 100)).rejects.toMatchObject({
       statusCode: 413,
       code: "PAYLOAD_TOO_LARGE",
     });
+    // Must abort reader early after crossing 100 bytes rather than buffering all 640 bytes
+    expect(chunksPulled).toBeLessThanOrEqual(3);
 
     const badJsonReq = new Request("http://localhost/api/analyze", {
       method: "POST",

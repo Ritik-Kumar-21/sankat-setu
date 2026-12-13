@@ -1,19 +1,17 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 import { guardPostRequest } from "@/lib/api-helpers";
+import { resolveGeminiApiKey, resolveGeminiModel } from "@/lib/gemini-triage";
 import {
   DEFAULT_GEMINI_MODEL,
   SUPPORTED_GEMINI_MODELS,
-  resolveGeminiApiKey,
-  resolveGeminiModel,
-} from "@/lib/gemini-triage";
+  isValidGeminiKeyFormat,
+} from "@/lib/models";
 
 const HEALTH_CHECK_RATE_LIMIT = { windowMs: 60_000, maxRequests: 30 };
 
 export async function GET(request: Request) {
-  const rawHeader = request.headers.get("x-gemini-api-key")?.trim() ?? "";
-  const hasHeaderKey =
-    rawHeader.length >= 20 && rawHeader.length <= 200 && !/\s/.test(rawHeader);
+  const hasHeaderKey = isValidGeminiKeyFormat(request.headers.get("x-gemini-api-key"));
   const serverKey = resolveGeminiApiKey(null);
   const configured = Boolean(serverKey || hasHeaderKey);
 

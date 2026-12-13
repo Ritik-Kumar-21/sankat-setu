@@ -437,5 +437,34 @@ describe("API routes with mocked Gemini SDK", () => {
       }),
     );
     expect(followNoKey.status).toBe(401);
+
+    const followBadValidation = await followupPost(
+      new Request("http://localhost/api/followup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-gemini-api-key": VALID_API_KEY,
+          "x-forwarded-for": "192.0.2.87",
+        },
+        body: JSON.stringify({
+          report: SAMPLE_SCENARIOS[0]!.previewReport,
+          updateText: "x",
+        }),
+      }),
+    );
+    expect(followBadValidation.status).toBe(400);
+
+    const followCrossOrigin = await followupPost(
+      new Request("http://localhost/api/followup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          host: "localhost",
+          origin: "https://attacker.example",
+        },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(followCrossOrigin.status).toBe(403);
   });
 });

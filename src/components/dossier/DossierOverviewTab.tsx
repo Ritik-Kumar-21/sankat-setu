@@ -41,7 +41,7 @@ export function DossierOverviewTab({
             {copy.immediateActions}
           </h3>
           <span className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
-            {immediateDoneCount}/{immediateTotal} completed
+            {immediateDoneCount}/{immediateTotal} {copy.completedSuffix}
           </span>
         </div>
         <div className="mt-3 space-y-2.5">
@@ -82,7 +82,7 @@ export function DossierOverviewTab({
                     {step.detail}
                   </p>
                   <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">
-                    Why: {step.rationale}
+                    {copy.reasonLabel}: {step.rationale}
                   </p>
                 </div>
               </button>

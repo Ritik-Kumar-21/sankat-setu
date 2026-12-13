@@ -54,7 +54,7 @@ export function HeaderBar({
                 {copy.brandName}
               </h1>
               <span className="hidden text-[12px] font-medium text-[var(--text-muted)] sm:inline">
-                संकटसेतु
+                {uiLocale === "hi" ? "SankatSetu" : "संकटसेतु"}
               </span>
             </div>
             <p className="mt-1 text-[13px] leading-none text-[var(--text-secondary)]">
@@ -64,8 +64,8 @@ export function HeaderBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <label className="flex items-center gap-2 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[13px] text-[var(--text-secondary)]">
-            <Globe className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+          <label className="flex min-h-[34px] items-center gap-2 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[13px] text-[var(--text-secondary)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]">
+            <Globe className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
             <span className="sr-only">{copy.regionLabel}</span>
             <select
               aria-label={copy.regionLabel}

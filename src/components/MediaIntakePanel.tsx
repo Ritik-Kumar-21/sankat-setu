@@ -24,6 +24,8 @@ import {
   fileToAttachment,
   formatBytes,
   formatDuration,
+  inferSupportedMimeFromFile,
+  isSafeDataImageMime,
 } from "@/lib/media-utils";
 import { SAMPLE_SCENARIOS } from "@/lib/sample-scenarios";
 import type { MediaAttachmentPayload, ReportLanguage, UiLocale } from "@/lib/types";
@@ -68,6 +70,8 @@ export function MediaIntakePanel({
   const copy = UI_COPY[uiLocale];
   const imageInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
+  const lightboxDialogRef = useRef<HTMLDivElement>(null);
+  const lightboxCloseBtnRef = useRef<HTMLButtonElement>(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
@@ -95,20 +99,20 @@ export function MediaIntakePanel({
       const added: MediaAttachmentPayload[] = [];
 
       for (const file of incoming) {
-        const hasMime = file.type.trim().length > 0;
-        const isImage = hasMime
-          ? file.type.startsWith("image/")
-          : expectedModality === "image";
-        const isAudio = hasMime
-          ? file.type.startsWith("audio/")
-          : expectedModality === "audio";
+        const detected = inferSupportedMimeFromFile(file);
+        const isImage = detected?.modality === "image";
+        const isAudio = detected?.modality === "audio";
 
         if (
-          (!isImage && !isAudio) ||
+          !detected ||
           (expectedModality === "image" && !isImage) ||
           (expectedModality === "audio" && !isAudio)
         ) {
-          setMediaNotice(`Unsupported file type: ${file.name}`);
+          setMediaNotice(
+            uiLocale === "hi"
+              ? `असमर्थित फ़ाइल प्रकार: ${file.name}`
+              : `Unsupported file type: ${file.name}`,
+          );
           continue;
         }
 
@@ -141,7 +145,7 @@ export function MediaIntakePanel({
         onAttachmentsChange([...attachments, ...added]);
       }
     },
-    [attachments, onAttachmentsChange, onClearError],
+    [attachments, onAttachmentsChange, onClearError, uiLocale],
   );
 
   const handleRecordedFile = useCallback(
@@ -189,11 +193,38 @@ export function MediaIntakePanel({
 
   useEffect(() => {
     if (!lightboxImage) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    lightboxCloseBtnRef.current?.focus();
+
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setLightboxImage(null);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setLightboxImage(null);
+        return;
+      }
+      if (e.key === "Tab" && lightboxDialogRef.current) {
+        const focusable = Array.from(
+          lightboxDialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus?.();
+    };
   }, [lightboxImage]);
 
   function removeAttachment(id: string) {
@@ -260,6 +291,7 @@ export function MediaIntakePanel({
         <textarea
           id="incident-text-input"
           rows={3}
+          maxLength={12000}
           value={text}
           aria-invalid={Boolean(errorMessage)}
           aria-describedby={errorMessage || mediaNotice ? "intake-error-alert" : undefined}
@@ -268,8 +300,13 @@ export function MediaIntakePanel({
             if (errorMessage) onClearError();
           }}
           placeholder={copy.textPlaceholder}
-          className="mt-1.5 w-full resize-y rounded-[10px] border border-[var(--border-strong)] bg-white px-3 py-2.5 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          className="mt-1.5 w-full resize-y rounded-[10px] border border-[var(--border-strong)] bg-white px-3 py-2.5 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
         />
+        {text.length >= 8000 && (
+          <p className="mt-1 text-right font-mono-tabular text-[11px] text-[var(--text-muted)]">
+            {text.length.toLocaleString()} / 12,000
+          </p>
+        )}
       </div>
 
       {/* Location & Output language */}
@@ -290,10 +327,11 @@ export function MediaIntakePanel({
             <input
               id="incident-location-input"
               type="text"
+              maxLength={400}
               value={locationText}
               onChange={(e) => onLocationChange(e.target.value)}
               placeholder={copy.locationPlaceholder}
-              className="w-full rounded-[8px] border border-[var(--border-strong)] bg-white py-2 pl-8 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+              className="w-full rounded-[8px] border border-[var(--border-strong)] bg-white py-2 pl-8 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
             />
           </div>
         </div>
@@ -471,15 +509,17 @@ export function MediaIntakePanel({
                   aria-label={`Inspect ${img.name}`}
                   className="relative block w-full text-left"
                 >
-                  <Image
-                    src={`data:${img.mimeType};base64,${img.base64Data}`}
-                    alt={img.name}
-                    width={320}
-                    height={160}
-                    unoptimized
-                    className="h-24 w-full object-cover"
-                  />
-                  <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-[6px] bg-[#1f1b16]/70 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                  {isSafeDataImageMime(img.mimeType) && (
+                    <Image
+                      src={`data:${img.mimeType};base64,${img.base64Data}`}
+                      alt={img.name}
+                      width={320}
+                      height={160}
+                      unoptimized
+                      className="h-24 w-full object-cover"
+                    />
+                  )}
+                  <span className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-[6px] bg-[#1f1b16]/70 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                 </button>
@@ -601,28 +641,34 @@ export function MediaIntakePanel({
             if (e.target === e.currentTarget) setLightboxImage(null);
           }}
         >
-          <div className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-2xl">
+          <div
+            ref={lightboxDialogRef}
+            className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-2xl"
+          >
             <div className="mb-2 flex items-center justify-between gap-4">
               <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                 {lightboxImage.name} ({formatBytes(lightboxImage.sizeBytes)})
               </span>
               <button
+                ref={lightboxCloseBtnRef}
                 type="button"
                 onClick={() => setLightboxImage(null)}
-                aria-label="Close image preview"
+                aria-label={uiLocale === "hi" ? "छवि पूर्वावलोकन बंद करें" : "Close image preview"}
                 className="calm-transition inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <Image
-              src={`data:${lightboxImage.mimeType};base64,${lightboxImage.base64Data}`}
-              alt={lightboxImage.name}
-              width={1000}
-              height={700}
-              unoptimized
-              className="max-h-[75vh] w-auto rounded-[8px] object-contain"
-            />
+            {isSafeDataImageMime(lightboxImage.mimeType) && (
+              <Image
+                src={`data:${lightboxImage.mimeType};base64,${lightboxImage.base64Data}`}
+                alt={lightboxImage.name}
+                width={1000}
+                height={700}
+                unoptimized
+                className="max-h-[75vh] w-auto rounded-[8px] object-contain"
+              />
+            )}
           </div>
         </div>
       )}

@@ -154,7 +154,8 @@ async function main() {
     const axeOverview = await runAxe();
     await capture("01-flood-triage-overview.png");
 
-    // Interactive checklist & ArrowRight tab navigation
+    // Interactive checklist & ArrowRight tab navigation & rendered rationale check
+    const urgencyBasisRendered = await evalExpr(`document.body.innerText.includes('Urgency basis:')`);
     await evalExpr(`document.querySelector('[role="checkbox"]')?.click()`);
     await sleep(150);
     const completedUpdated = await evalExpr(`document.body.innerText.includes('1/3 completed')`);
@@ -170,9 +171,10 @@ async function main() {
     const axeEvidence = await runAxe();
     await capture("02-evidence-and-gaps.png");
 
-    // Verified resources tab
+    // Verified resources tab (also verify authority roles block is rendered)
     await evalExpr(`[...document.querySelectorAll('button')].find(b => b.getAttribute('role') === 'tab' && b.textContent.includes('Verified resources'))?.click()`);
     await sleep(450);
+    const authorityRolesRendered = await evalExpr(`document.body.innerText.includes('Authorities & roles to contact')`);
     const axeResources = await runAxe();
 
     // Shareable brief tab
@@ -199,11 +201,12 @@ async function main() {
     await sleep(200);
     const modalClosed = await evalExpr(`!document.querySelector('[role="dialog"]')`);
 
-    // Hindi scenario + Hindi UI capture
+    // Hindi scenario + Hindi UI capture + <html lang="hi"> sync check
     await evalExpr(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Hindi voice report'))?.click()`);
     await sleep(700);
     await evalExpr(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'हिन्दी')?.click()`);
     await sleep(350);
+    const hindiHtmlLangSynced = await evalExpr(`document.documentElement.lang === 'hi'`);
     await evalExpr(`[...document.querySelectorAll('button')].find(b => b.getAttribute('role') === 'tab' && b.textContent.includes('सत्यापित सहायता'))?.click()`);
     await sleep(450);
     await capture("04-verified-resources-hindi.png");
@@ -240,6 +243,9 @@ async function main() {
       homeStatus: homeRes.status,
       homeLatencyMs,
       completedUpdated,
+      urgencyBasisRendered,
+      authorityRolesRendered,
+      hindiHtmlLangSynced,
       modalClosed,
       tabletOverflow,
       mobileOverflow,
@@ -262,6 +268,9 @@ async function main() {
     if (
       hasViolations ||
       !completedUpdated ||
+      !urgencyBasisRendered ||
+      !authorityRolesRendered ||
+      !hindiHtmlLangSynced ||
       !modalClosed ||
       tabletOverflow ||
       mobileOverflow ||

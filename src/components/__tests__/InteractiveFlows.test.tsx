@@ -62,13 +62,22 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
       />,
     );
 
-    // Unsupported MIME type shows alert
+    // Unsupported text and SVG image MIME types both show alert
     const imageInput = container.querySelector('input[accept*="image/png"]') as HTMLInputElement;
     const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
     fireEvent.change(imageInput, { target: { files: [badFile] } });
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/Unsupported file type/i);
     });
+
+    const badSvg = new File(["<svg><script>alert(1)</script></svg>"], "xss.svg", {
+      type: "image/svg+xml",
+    });
+    fireEvent.change(imageInput, { target: { files: [badSvg] } });
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Unsupported file type/i);
+    });
+    expect(onAttachmentsChange).not.toHaveBeenCalled();
 
     // Valid image upload encodes attachment
     const validPng = new File([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], "street.png", {
@@ -244,7 +253,7 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
               hindi: "अपडेट: एम्बुलेंस रास्ते में है।",
             },
             clarificationAnswer: "Keep the injured person still until EMS arrives.",
-            stillUnverified: [],
+            stillUnverified: ["Number of injured passengers"],
           },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -264,7 +273,16 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
       />,
     );
 
+    // Urgency basis & extracted landmarks are visible on overview
+    expect(screen.getByText(/Urgency basis:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Extracted landmarks:/i)).toBeInTheDocument();
+
+    // Authority roles rendered in Verified resources tab
+    fireEvent.click(screen.getByRole("tab", { name: /Verified resources/i }));
+    expect(await screen.findByText(/Authorities & roles to contact/i)).toBeInTheDocument();
+
     // Copy call script
+    fireEvent.click(screen.getByRole("tab", { name: /Overview & actions/i }));
     fireEvent.click(screen.getByRole("button", { name: /Copy script/i }));
     await waitFor(() => expect(writeTextMock).toHaveBeenCalledTimes(1));
 
@@ -280,7 +298,7 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
     expect(anchorClickSpy).toHaveBeenCalled();
     expect(printSpy).toHaveBeenCalled();
 
-    // Responder update live follow-up
+    // Responder update live follow-up including stillUnverified output
     fireEvent.click(screen.getByRole("tab", { name: /Responder update/i }));
     fireEvent.change(await screen.findByLabelText(/Send field update/i), {
       target: { value: "Ambulance called, what next?" },
@@ -289,6 +307,7 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Ambulance dispatched; keep lane clear/i)).toBeInTheDocument();
+      expect(screen.getByText(/Number of injured passengers/i)).toBeInTheDocument();
     });
   });
 
@@ -517,13 +536,16 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
       />,
     );
 
-    // Wait for initial sample image attachment then inspect lightbox
+    // Wait for initial sample image attachment then inspect lightbox focus management
     const inspectBtn = await screen.findByRole("button", { name: /Inspect flooded-school-street\.jpg/i });
+    inspectBtn.focus();
     fireEvent.click(inspectBtn);
     expect(screen.getByRole("dialog", { name: /Preview of flooded-school-street\.jpg/i })).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Close image preview/i }));
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(inspectBtn);
     });
 
     // Empty form submission is disabled after Reset
@@ -572,5 +594,115 @@ describe("Interactive workflows & WCAG axe-core compliance", () => {
 
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
     window.dispatchEvent(new Event("online"));
+  });
+
+  it("handles server 502 error, network fetch failure, and Hindi document lang sync in WorkspaceShell", async () => {
+    let analyzeAttempt = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/health")) {
+        return new Response(JSON.stringify({ geminiConfigured: true, keySource: "server_env" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/analyze")) {
+        analyzeAttempt += 1;
+        if (analyzeAttempt === 1) {
+          return new Response(JSON.stringify({ error: "Gemini upstream busy", code: "SERVICE_UNAVAILABLE" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        throw new TypeError("Failed to fetch");
+      }
+      return new Response("img", { status: 200, headers: { "Content-Type": "image/jpeg" } });
+    });
+
+    render(
+      <WorkspaceShell
+        initialServerConfigured={true}
+        initialDefaultModel="gemini-3.1-flash-lite"
+      />,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "हिन्दी" })[0]!);
+    await waitFor(() => {
+      expect(document.documentElement.lang).toBe("hi");
+      expect(screen.getByText(/तात्कालिकता आधार:/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/स्थिति विवरण या प्राप्त संदेश/i), {
+      target: { value: "मुख्य सड़क पर जलभराव है" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /स्थिति का विश्लेषण करें/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Gemini upstream busy/i);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /स्थिति का विश्लेषण करें/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/नेटवर्क त्रुटि/i);
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "EN" })[0]!);
+    await waitFor(() => {
+      expect(document.documentElement.lang).toBe("en");
+    });
+  });
+
+  it("handles DossierFollowupTab error responses, offline disconnects, and network failures", async () => {
+    const data = buildPreviewResponse("flood-school", "IN", "bilingual");
+    expect(data).not.toBeNull();
+    if (!data) return;
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Followup rate limited" }), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockRejectedValueOnce(new TypeError("Network disconnected"));
+
+    render(
+      <TriageDossier
+        uiLocale="en"
+        region="IN"
+        data={data}
+        reportLanguage="bilingual"
+        geminiConfigured={true}
+        sessionApiKey="AIzaSyTestKey123456789012"
+        activeModel="gemini-3.1-flash-lite"
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Responder update/i }));
+    const input = await screen.findByLabelText(/Send field update/i);
+    fireEvent.change(input, { target: { value: "Water entered ground floor" } });
+
+    // Server error path
+    fireEvent.click(screen.getByRole("button", { name: /Update triage/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Followup rate limited/i);
+    });
+
+    // Network rejection path
+    fireEvent.click(screen.getByRole("button", { name: /Update triage/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Network error while sending follow-up/i);
+    });
+
+    // Offline pre-flight short-circuit
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    fireEvent.click(screen.getByRole("button", { name: /Update triage/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Network disconnected/i);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   });
 });

@@ -5,6 +5,8 @@ import {
   fileToAttachment,
   formatBytes,
   formatDuration,
+  inferSupportedMimeFromFile,
+  isSafeDataImageMime,
 } from "@/lib/media-utils";
 
 describe("media-utils", () => {
@@ -17,7 +19,18 @@ describe("media-utils", () => {
     expect(formatDuration(65)).toBe("01:05");
   });
 
-  it("encodes valid files and rejects files above 8 MB", async () => {
+  it("enforces strict MIME allowlist (blocking SVG) and infers safe extensions", () => {
+    expect(inferSupportedMimeFromFile({ name: "x.svg", type: "image/svg+xml" })).toBeNull();
+    expect(inferSupportedMimeFromFile({ name: "clip.ogg", type: "" })).toEqual({
+      modality: "audio",
+      mimeType: "audio/ogg",
+    });
+    expect(inferSupportedMimeFromFile({ name: "script.exe", type: "" })).toBeNull();
+    expect(isSafeDataImageMime("image/png")).toBe(true);
+    expect(isSafeDataImageMime("image/svg+xml")).toBe(false);
+  });
+
+  it("encodes valid files and rejects SVG or files above 8 MB", async () => {
     const file = new File([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], "photo.png", {
       type: "image/png",
     });
@@ -25,6 +38,9 @@ describe("media-utils", () => {
     expect(encoded.modality).toBe("image");
     expect(encoded.mimeType).toBe("image/png");
     expect(encoded.base64Data.length).toBeGreaterThan(4);
+
+    const svgFile = new File(["<svg></svg>"], "bad.svg", { type: "image/svg+xml" });
+    await expect(fileToAttachment(svgFile, "image")).rejects.toThrow(/Unsupported image file type/);
 
     const hugeFile = new File([new Uint8Array(10)], "huge.jpg", { type: "image/jpeg" });
     Object.defineProperty(hugeFile, "size", { value: 9 * 1024 * 1024 });

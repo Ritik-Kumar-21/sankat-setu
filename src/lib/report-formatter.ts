@@ -92,10 +92,16 @@ export function formatMarkdownReport(data: AnalyzeResponsePayload): string {
   const lines: string[] = [
     `# ${report.incidentTitle}`,
     "",
-    `- **Urgency**: ${report.urgency} (${report.timeSensitivity})`,
+    `- **Urgency**: ${report.urgency} (${report.timeSensitivity}) — ${report.urgencyRationale}`,
     `- **Category**: ${CATEGORY_LABELS[report.category].en}`,
     `- **Detected Languages**: ${report.detectedLanguages.join(", ")}`,
     `- **Provided Location**: ${report.locationSummary.providedLocation ?? "Not specified (needs local verification)"}`,
+    ...(report.locationSummary.extractedLandmarks.length > 0
+      ? [`- **Extracted Landmarks**: ${report.locationSummary.extractedLandmarks.join(", ")}`]
+      : []),
+    ...(report.authorityRolesToContact.length > 0
+      ? [`- **Authority Roles to Contact**: ${report.authorityRolesToContact.join(", ")}`]
+      : []),
     `- **Analysis Mode**: ${metadata.mode === "live_gemini" ? `Live Gemini (${metadata.model})` : "Reference Preview"}`,
     `- **Generated At**: ${metadata.analyzedAt}`,
     "",

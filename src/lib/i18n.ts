@@ -1,4 +1,10 @@
-import type { IncidentCategory, ResourceTag, UiLocale, UrgencyLevel } from "@/lib/types";
+import type {
+  ConfidenceLevel,
+  IncidentCategory,
+  ResourceTag,
+  UiLocale,
+  UrgencyLevel,
+} from "@/lib/types";
 
 export const CATEGORY_LABELS: Record<IncidentCategory, { en: string; hi: string }> = {
   flood_waterlogging: { en: "Flood & Waterlogging", hi: "बाढ़ और जलभराव" },
@@ -60,13 +66,17 @@ export const RESOURCE_TAG_LABELS: Record<ResourceTag, { en: string; hi: string }
   shelter_relief: { en: "Shelter & Kits", hi: "आश्रय एवं राहत" },
 };
 
+export const CONFIDENCE_LABELS: Record<ConfidenceLevel, { en: string; hi: string }> = {
+  high: { en: "high", hi: "उच्च" },
+  medium: { en: "medium", hi: "मध्यम" },
+  low: { en: "low", hi: "कम" },
+};
+
 export const UI_COPY = {
   en: {
     brandName: "SankatSetu",
     brandSubtitle: "Multimodal crisis triage and verified resource bridge",
     apiSettings: "Gemini API",
-    apiConnected: "Gemini key active",
-    apiNotConfigured: "Key required for live AI",
     regionLabel: "Region directory",
     uiLanguageLabel: "Interface",
     intakeTitle: "Field input",
@@ -86,6 +96,10 @@ export const UI_COPY = {
     recordingActive: "Recording voice note",
     analyzeAction: "Analyze incident",
     analyzingAction: "Analyzing with Gemini",
+    analyzingHeading: "Processing multimodal inputs with Gemini",
+    analyzingStep1: "1. Inspecting text, images, screenshots, and audio recordings",
+    analyzingStep2: "2. Separating direct observations from AI-inferred safety hazards",
+    analyzingStep3: "3. Matching verified statutory helplines and humanitarian NGOs",
     clearAction: "Reset",
     previewNoticeTitle: "Reference preview mode",
     previewNoticeBody:
@@ -95,6 +109,12 @@ export const UI_COPY = {
     emptyTitle: "Structured triage dossier appears here",
     emptyBody:
       "Submit a message, street photo, chat screenshot, or voice recording on the left, or load a sample scenario to inspect how SankatSetu separates observed facts from AI risks and matches verified contacts.",
+    emptyStep1Title: "1. Multimodal intake",
+    emptyStep1Body: "Reads Hindi, Hinglish, and English text, street photos, screenshots, and voice memos.",
+    emptyStep2Title: "2. Fact vs. inference",
+    emptyStep2Body: "Separates direct input evidence from AI hazard hypotheses and unanswered gaps.",
+    emptyStep3Title: "3. Verified bridge",
+    emptyStep3Body: "Matches strictly against verified statutory helplines and established NGOs.",
     provenanceTitle: "Provenance boundary",
     provenanceRule:
       "Observed evidence comes directly from your input. AI risks require local verification. Emergency contacts are matched strictly from verified statutory and NGO directories.",
@@ -103,22 +123,41 @@ export const UI_COPY = {
     tabResources: "Verified resources",
     tabReport: "Shareable brief",
     tabFollowup: "Responder update",
+    tabLoading: "Loading section...",
     immediateActions: "Immediate safety steps (0–15 min)",
+    completedSuffix: "completed",
+    reasonLabel: "Why",
     coordinationActions: "Coordination steps (15–60 min)",
     avoidActions: "Do not do",
     callScriptTitle: "Dispatcher call script",
     copyScript: "Copy script",
     copied: "Copied",
     observedEvidence: "Observed from submitted inputs",
+    evidenceQuotePrefix: "Evidence",
     inferredRisks: "AI-inferred risks (verify locally)",
+    confidenceLabel: "confidence",
+    verifyPrefix: "Verify",
     infoGaps: "Missing details to confirm",
     audioTranscripts: "Voice transcript & translation",
+    audioItemLabel: "Audio",
+    translationPrefix: "Translation",
     visualObservations: "Image & screenshot findings",
+    imageItemLabel: "Image",
     cannotConfirm: "Cannot confirm from image alone",
+    landmarksPrefix: "Extracted landmarks",
+    authorityRolesTitle: "Authorities & roles to contact",
     verifiedContactsTitle: "Verified emergency services and relief organizations",
     verifiedContactsSubtitle:
       "Matched strictly against curated government and humanitarian records. Local street addresses are never guessed.",
     localLookupNote: "Local branch or district verification required via official portal",
+    browseDirectoryPrefix: "Browse full",
+    hideDirectoryPrefix: "Hide full",
+    directoryLabel: "verified directory",
+    colOrganization: "Organization / Service",
+    colNumber: "Number",
+    colSource: "Source",
+    portalLookup: "Portal lookup",
+    dispatchLanguageLabel: "Dispatch language",
     copyWhatsapp: "Copy WhatsApp / SMS brief",
     copyMarkdown: "Copy Markdown report",
     downloadJson: "Download JSON",
@@ -127,6 +166,14 @@ export const UI_COPY = {
     followupPlaceholder:
       "Example: Water is at waist height, 14 children moved upstairs. What should I tell 112?",
     followupSend: "Update triage",
+    followupUpdatedTitle: "Updated assessment",
+    followupGuidanceLabel: "Guidance",
+    followupStillUnverifiedLabel: "Still unverified",
+    followupEnScriptLabel: "Updated English Script",
+    followupHiScriptLabel: "अपडेट हिंदी स्क्रिप्ट",
+    followupKeyHint: "Requires Gemini API key in .env.local or Settings",
+    offlineBanner:
+      "You appear offline. Live Gemini triage is unavailable; verified directory tabs and statutory calls (112 / 911) remain accessible.",
     safetyFooter:
       "Decision-support bridge only. In active danger, call 112 (India), 911 (US), or local statutory emergency services immediately.",
   },
@@ -134,8 +181,6 @@ export const UI_COPY = {
     brandName: "संकटसेतु",
     brandSubtitle: "बहु-माध्यम आपात विश्लेषण और सत्यापित सहायता सेतु",
     apiSettings: "जेमिनी API",
-    apiConnected: "जेमिनी कुंजी सक्रिय",
-    apiNotConfigured: "लाइव AI के लिए कुंजी आवश्यक",
     regionLabel: "क्षेत्र निर्देशिका",
     uiLanguageLabel: "भाषा",
     intakeTitle: "घटना इनपुट",
@@ -155,6 +200,10 @@ export const UI_COPY = {
     recordingActive: "वॉइस नोट रिकॉर्ड हो रहा है",
     analyzeAction: "स्थिति का विश्लेषण करें",
     analyzingAction: "जेमिनी विश्लेषण जारी",
+    analyzingHeading: "जेमिनी द्वारा बहु-माध्यम इनपुट का विश्लेषण जारी है",
+    analyzingStep1: "1. टेक्स्ट, फोटो, स्क्रीनशॉट और वॉइस रिकॉर्डिंग की जांच",
+    analyzingStep2: "2. सीधे तथ्यों और AI-अनुमानित जोखिमों का स्पष्ट पृथक्करण",
+    analyzingStep3: "3. सत्यापित सरकारी हेल्पलाइन और राहत संगठनों से मिलान",
     clearAction: "रीसेट",
     previewNoticeTitle: "संदर्भ पूर्वावलोकन मोड",
     previewNoticeBody:
@@ -164,6 +213,12 @@ export const UI_COPY = {
     emptyTitle: "संरचित आपात रिपोर्ट यहाँ दिखेगी",
     emptyBody:
       "बाईं ओर संदेश, सड़क की फोटो, स्क्रीनशॉट या वॉइस रिकॉर्डिंग दें, या किसी उदाहरण स्थिति को लोड करें।",
+    emptyStep1Title: "1. बहु-माध्यम इनपुट",
+    emptyStep1Body: "हिंदी, हिंग्लिश और अंग्रेजी टेक्स्ट, फोटो, स्क्रीनशॉट और वॉइस मेमो समझता है।",
+    emptyStep2Title: "2. तथ्य बनाम अनुमान",
+    emptyStep2Body: "सीधे देखे गए तथ्यों को AI जोखिम अनुमानों और शेष अंतरालों से अलग रखता है।",
+    emptyStep3Title: "3. सत्यापित सेतु",
+    emptyStep3Body: "केवल सत्यापित वैधानिक हेल्पलाइन और प्रमुख राहत संगठनों से मिलान करता है।",
     provenanceTitle: "सत्यापन सीमा",
     provenanceRule:
       "देखे गए तथ्य सीधे आपके इनपुट से हैं। AI द्वारा अनुमानित जोखिमों की स्थानीय पुष्टि आवश्यक है। संपर्क केवल सत्यापित सरकारी व एनजीओ सूची से दिए जाते हैं।",
@@ -172,22 +227,41 @@ export const UI_COPY = {
     tabResources: "सत्यापित सहायता",
     tabReport: "साझा रिपोर्ट",
     tabFollowup: "अपडेट भेजें",
+    tabLoading: "अनुभाग लोड हो रहा है...",
     immediateActions: "तुरंत सुरक्षा कदम (0–15 मिनट)",
+    completedSuffix: "पूर्ण",
+    reasonLabel: "कारण",
     coordinationActions: "समन्वय कदम (15–60 मिनट)",
     avoidActions: "यह न करें",
     callScriptTitle: "हेल्पलाइन कॉल स्क्रिप्ट",
     copyScript: "स्क्रिप्ट कॉपी करें",
     copied: "कॉपी हो गया",
     observedEvidence: "प्रस्तुत इनपुट से प्राप्त तथ्य",
+    evidenceQuotePrefix: "साक्ष्य",
     inferredRisks: "AI-अनुमानित जोखिम (स्थानीय पुष्टि करें)",
+    confidenceLabel: "विश्वास स्तर",
+    verifyPrefix: "पुष्टि करें",
     infoGaps: "पुष्टि के लिए शेष जानकारी",
     audioTranscripts: "वॉइस प्रतिलेख और अनुवाद",
+    audioItemLabel: "ऑडियो",
+    translationPrefix: "अनुवाद",
     visualObservations: "फोटो और स्क्रीनशॉट अवलोकन",
+    imageItemLabel: "चित्र",
     cannotConfirm: "केवल फोटो से पुष्टि संभव नहीं",
+    landmarksPrefix: "पहचाने गए लैंडमार्क",
+    authorityRolesTitle: "संपर्क करने हेतु प्रमुख अधिकारी व विभाग",
     verifiedContactsTitle: "सत्यापित आपातकालीन सेवाएँ और राहत संगठन",
     verifiedContactsSubtitle:
       "केवल सत्यापित सरकारी और मानवीय संस्थानों की सूची से मिलान। स्थानीय पते का अनुमान नहीं लगाया जाता।",
     localLookupNote: "स्थानीय शाखा या जिला विवरण आधिकारिक पोर्टल से जांचें",
+    browseDirectoryPrefix: "पूर्ण",
+    hideDirectoryPrefix: "छुपाएँ",
+    directoryLabel: "सत्यापित सूची देखें",
+    colOrganization: "संगठन / सेवा",
+    colNumber: "हेल्पलाइन नंबर",
+    colSource: "स्रोत",
+    portalLookup: "पोर्टल जांच",
+    dispatchLanguageLabel: "भेजने की भाषा",
     copyWhatsapp: "व्हाट्सऐप / SMS संक्षेप कॉपी करें",
     copyMarkdown: "मार्कडाउन रिपोर्ट कॉपी करें",
     downloadJson: "JSON डाउनलोड करें",
@@ -196,6 +270,14 @@ export const UI_COPY = {
     followupPlaceholder:
       "उदाहरण: पानी कमर तक आ गया है, 14 बच्चे दूसरी मंजिल पर हैं। 112 पर क्या बताएं?",
     followupSend: "विश्लेषण अपडेट करें",
+    followupUpdatedTitle: "अद्यतन आकलन",
+    followupGuidanceLabel: "मार्गदर्शन",
+    followupStillUnverifiedLabel: "अभी भी अपुष्ट बिंदु",
+    followupEnScriptLabel: "अंग्रेजी अपडेट स्क्रिप्ट",
+    followupHiScriptLabel: "अपडेट हिंदी स्क्रिप्ट",
+    followupKeyHint: ".env.local या सेटिंग्स में जेमिनी API कुंजी आवश्यक है",
+    offlineBanner:
+      "आप ऑफलाइन दिख रहे हैं। लाइव जेमिनी विश्लेषण बंद है; सत्यापित निर्देशिका और 112 / 911 कॉल उपलब्ध हैं।",
     safetyFooter:
       "यह केवल निर्णय-सहायता प्रणाली है। वास्तविक खतरे में तुरंत 112 (भारत), 911 (अमेरिका) या स्थानीय आपात सेवा पर कॉल करें।",
   },
@@ -211,4 +293,8 @@ export function getLocalizedUrgency(urgency: UrgencyLevel, locale: UiLocale): st
 
 export function getLocalizedResourceTag(tag: ResourceTag, locale: UiLocale): string {
   return RESOURCE_TAG_LABELS[tag][locale];
+}
+
+export function getLocalizedConfidence(confidence: ConfidenceLevel, locale: UiLocale): string {
+  return CONFIDENCE_LABELS[confidence][locale];
 }

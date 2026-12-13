@@ -1,22 +1,12 @@
 import { NextResponse } from "next/server";
-import { GeminiServiceError } from "@/lib/gemini-triage";
+import { GeminiServiceError, RequestBodyError, sanitizeTelHref } from "@/lib/errors";
 import {
   checkRateLimit,
   getClientIdentifier,
   type RateLimitConfig,
 } from "@/lib/rate-limit";
 
-export class RequestBodyError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
-
-  constructor(message: string, statusCode: number, code: string) {
-    super(message);
-    this.name = "RequestBodyError";
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
+export { RequestBodyError, sanitizeTelHref };
 
 /**
  * Verifies that browser-originated POST requests match the server's Host header
@@ -134,7 +124,8 @@ export function verifyMediaMagicBytes(mimeType: string, base64Data: string): boo
 }
 
 /**
- * Safely parses a JSON request body while enforcing a hard byte limit before parsing.
+ * Safely parses a JSON request body while streaming and enforcing a hard byte cap
+ * incrementally before buffering the entire payload into memory.
  */
 export async function parseBoundedJson(
   request: Request,
@@ -153,18 +144,51 @@ export async function parseBoundedJson(
   }
 
   let rawText: string;
-  try {
-    rawText = await request.text();
-  } catch {
-    throw new RequestBodyError("Unable to read request body.", 400, "INVALID_BODY");
-  }
+  if (request.body) {
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    const chunks: string[] = [];
+    let totalBytes = 0;
 
-  if (Buffer.byteLength(rawText, "utf8") > maxBytes) {
-    throw new RequestBodyError(
-      `Request payload exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
-      413,
-      "PAYLOAD_TOO_LARGE",
-    );
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel().catch(() => {});
+            throw new RequestBodyError(
+              `Request payload exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+              413,
+              "PAYLOAD_TOO_LARGE",
+            );
+          }
+          chunks.push(decoder.decode(value, { stream: true }));
+        }
+      }
+      chunks.push(decoder.decode());
+      rawText = chunks.join("");
+    } catch (error) {
+      if (error instanceof RequestBodyError) {
+        throw error;
+      }
+      throw new RequestBodyError("Unable to read request body.", 400, "INVALID_BODY");
+    }
+  } else {
+    try {
+      rawText = await request.text();
+    } catch {
+      throw new RequestBodyError("Unable to read request body.", 400, "INVALID_BODY");
+    }
+
+    if (Buffer.byteLength(rawText, "utf8") > maxBytes) {
+      throw new RequestBodyError(
+        `Request payload exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+        413,
+        "PAYLOAD_TOO_LARGE",
+      );
+    }
   }
 
   try {
@@ -222,12 +246,4 @@ export function handleRouteError(error: unknown, fallbackMessage: string): NextR
     { error: fallbackMessage, code: "INTERNAL_ERROR" },
     { status: 500 },
   );
-}
-
-/**
- * Strips non-dialable characters from telephone strings before rendering tel: URIs.
- */
-export function sanitizeTelHref(phone: string): string {
-  const cleaned = phone.replace(/[^\d+]/g, "");
-  return `tel:${cleaned}`;
 }

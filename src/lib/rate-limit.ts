@@ -12,22 +12,45 @@ export interface RateLimitResult {
 const MAX_BUCKETS = 2000;
 const requestBuckets = new Map<string, number[]>();
 
+function isValidIpToken(value: string | undefined): value is string {
+  return Boolean(value && value.length <= 64 && /^[a-f0-9:.,%]+$/i.test(value));
+}
+
 /**
- * Extracts a bounded client identifier from standard proxy headers without trusting spoofable chains.
+ * Extracts a client identifier preferring platform-injected proxy headers
+ * (x-vercel-forwarded-for / cf-connecting-ip / x-real-ip) over client-controlled XFF chains.
  */
 export function getClientIdentifier(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const firstIp = forwarded.split(",")[0]?.trim();
-    if (firstIp && firstIp.length <= 64) {
-      return firstIp;
-    }
+  const vercelForwarded = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (isValidIpToken(vercelForwarded)) {
+    return vercelForwarded;
   }
+
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (isValidIpToken(cfIp)) {
+    return cfIp;
+  }
+
   const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp && realIp.length <= 64) {
+  if (isValidIpToken(realIp)) {
     return realIp;
   }
-  return "local-client";
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    // Prefer the rightmost proxy-appended IP rather than leftmost spoofable entry
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (isValidIpToken(rightmost)) {
+      return rightmost;
+    }
+  }
+
+  const ua = request.headers.get("user-agent")?.trim().slice(0, 48) || "unknown";
+  return `local-client:${ua}`;
 }
 
 /**
@@ -55,7 +78,7 @@ export function checkRateLimit(
 
   active.push(now);
 
-  // Evict stale buckets if the map grows large
+  // Evict stale buckets (or oldest entries if active volume still exceeds capacity)
   if (requestBuckets.size >= MAX_BUCKETS && !requestBuckets.has(key)) {
     for (const [bucketKey, timestamps] of requestBuckets) {
       const fresh = timestamps.filter((ts) => ts > cutoff);
@@ -64,6 +87,16 @@ export function checkRateLimit(
       }
       if (requestBuckets.size < MAX_BUCKETS * 0.8) {
         break;
+      }
+    }
+
+    if (requestBuckets.size >= MAX_BUCKETS) {
+      const deleteCount = Math.ceil(MAX_BUCKETS * 0.2);
+      let removed = 0;
+      for (const bucketKey of requestBuckets.keys()) {
+        requestBuckets.delete(bucketKey);
+        removed += 1;
+        if (removed >= deleteCount) break;
       }
     }
   }

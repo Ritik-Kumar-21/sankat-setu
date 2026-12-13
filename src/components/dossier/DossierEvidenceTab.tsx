@@ -1,6 +1,6 @@
 import { HelpCircle } from "lucide-react";
 import { URGENCY_STYLES } from "@/components/dossier/DossierOverviewTab";
-import { UI_COPY } from "@/lib/i18n";
+import { UI_COPY, getLocalizedConfidence, getLocalizedUrgency } from "@/lib/i18n";
 import type { TriageReport, UiLocale } from "@/lib/types";
 
 interface DossierEvidenceTabProps {
@@ -33,7 +33,7 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
                   {fact.statement}
                 </p>
                 <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-                  Evidence: &ldquo;{fact.exactEvidence}&rdquo;
+                  {copy.evidenceQuotePrefix}: &ldquo;{fact.exactEvidence}&rdquo;
                 </p>
               </li>
             ))}
@@ -52,10 +52,10 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
                   <span
                     className={`rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium ${URGENCY_STYLES[item.severity]}`}
                   >
-                    {item.severity}
+                    {getLocalizedUrgency(item.severity, uiLocale)}
                   </span>
                   <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                    confidence: {item.confidence}
+                    {copy.confidenceLabel}: {getLocalizedConfidence(item.confidence, uiLocale)}
                   </span>
                 </div>
                 <p className="mt-1.5 text-[13px] font-medium text-[var(--text-primary)]">
@@ -64,7 +64,7 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
                 <p className="mt-1 text-[12px] text-[var(--text-secondary)]">{item.reasoning}</p>
                 <p className="mt-1.5 flex items-start gap-1.5 text-[12px] font-medium text-[#92400e]">
                   <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Verify: {item.verificationQuestion}</span>
+                  <span>{copy.verifyPrefix}: {item.verificationQuestion}</span>
                 </p>
               </li>
             ))}
@@ -86,7 +86,7 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
               >
                 <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
                   <span className="font-mono-tabular">
-                    Audio #{t.attachmentIndex + 1} · {t.detectedLanguage}
+                    {copy.audioItemLabel} #{t.attachmentIndex + 1} · {t.detectedLanguage}
                   </span>
                   <span>{t.clarityNote}</span>
                 </div>
@@ -94,7 +94,7 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
                   {t.originalTranscript}
                 </p>
                 <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">
-                  Translation: {t.translatedText}
+                  {copy.translationPrefix}: {t.translatedText}
                 </p>
               </div>
             ))}
@@ -115,7 +115,7 @@ export function DossierEvidenceTab({ uiLocale, report }: DossierEvidenceTabProps
                 className="rounded-[10px] border border-[var(--border-hairline)] bg-white p-3.5"
               >
                 <p className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
-                  Image #{v.attachmentIndex + 1}
+                  {copy.imageItemLabel} #{v.attachmentIndex + 1}
                 </p>
                 <p className="mt-1 text-[13px] font-medium text-[var(--text-primary)]">
                   {v.summary}

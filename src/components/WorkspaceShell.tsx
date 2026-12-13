@@ -6,8 +6,9 @@ import { ApiKeyModal } from "@/components/ApiKeyModal";
 import { HeaderBar } from "@/components/HeaderBar";
 import { MediaIntakePanel } from "@/components/MediaIntakePanel";
 import { TriageDossier } from "@/components/TriageDossier";
-import { DEFAULT_GEMINI_MODEL } from "@/lib/gemini-triage";
+import { UI_COPY } from "@/lib/i18n";
 import { fetchSampleAttachment } from "@/lib/media-utils";
+import { DEFAULT_GEMINI_MODEL } from "@/lib/models";
 import { matchVerifiedResources } from "@/lib/resource-matcher";
 import { SAMPLE_SCENARIOS, SAMPLE_SCENARIO_MAP, buildPreviewResponse } from "@/lib/sample-scenarios";
 import type {
@@ -20,6 +21,27 @@ import type {
 
 const SESSION_KEY_STORAGE = "sankatsetu.session_gemini_key";
 const SESSION_MODEL_STORAGE = "sankatsetu.gemini_model";
+const CLIENT_REQUEST_TIMEOUT_MS = 45_000;
+
+function safeReadSessionStorage(key: string): string {
+  try {
+    return window.sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function safeWriteSessionStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage failures in restricted browser environments
+  }
+}
 
 interface WorkspaceShellProps {
   initialServerConfigured: boolean;
@@ -53,9 +75,18 @@ export function WorkspaceShell({
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
 
   const analyzeAbortRef = useRef<AbortController | null>(null);
+  const sampleAbortRef = useRef<AbortController | null>(null);
   const analyzeInFlightRef = useRef(false);
+  const scenarioSeqRef = useRef(0);
 
+  const copy = UI_COPY[uiLocale];
   const geminiConfigured = serverConfigured || sessionApiKey.trim().length >= 20;
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = uiLocale;
+    }
+  }, [uiLocale]);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,41 +101,43 @@ export function WorkspaceShell({
         setIsOnline(false);
       }
 
-      const savedKey = window.sessionStorage.getItem(SESSION_KEY_STORAGE) ?? "";
-      const savedModel = window.sessionStorage.getItem(SESSION_MODEL_STORAGE) ?? "";
+      const savedKey = safeReadSessionStorage(SESSION_KEY_STORAGE);
+      const savedModel = safeReadSessionStorage(SESSION_MODEL_STORAGE);
+      if (!cancelled) {
+        if (savedKey) setSessionApiKey(savedKey);
+        if (savedModel) setActiveModel(savedModel);
+      }
 
-      try {
-        const res = await fetch("/api/health", {
-          headers: savedKey ? { "x-gemini-api-key": savedKey } : undefined,
-        });
-        const data = (await res.json()) as { geminiConfigured?: boolean; keySource?: string };
-        if (!cancelled) {
-          if (savedKey) setSessionApiKey(savedKey);
-          if (savedModel) setActiveModel(savedModel);
-          if (data.keySource === "server_env") {
+      if (!initialServerConfigured || savedKey) {
+        try {
+          const res = await fetch("/api/health", {
+            headers: savedKey ? { "x-gemini-api-key": savedKey } : undefined,
+          });
+          const data = (await res.json()) as { keySource?: string };
+          if (!cancelled && data.keySource === "server_env") {
             setServerConfigured(true);
           }
-        }
-      } catch {
-        if (!cancelled) {
-          if (savedKey) setSessionApiKey(savedKey);
-          if (savedModel) setActiveModel(savedModel);
+        } catch {
+          // Non-fatal if health check fails while offline
         }
       }
 
       const initialScenario = SAMPLE_SCENARIOS[0];
       if (initialScenario?.sampleImages?.length) {
+        const controller = new AbortController();
+        sampleAbortRef.current = controller;
+        const seq = ++scenarioSeqRef.current;
         try {
           const loaded = await Promise.all(
             initialScenario.sampleImages.map((img) =>
-              fetchSampleAttachment({ ...img, modality: "image" }),
+              fetchSampleAttachment({ ...img, modality: "image", signal: controller.signal }),
             ),
           );
-          if (!cancelled) {
+          if (!cancelled && scenarioSeqRef.current === seq) {
             setAttachments(loaded);
           }
         } catch {
-          // Sample media optional if offline
+          // Sample media optional if offline or superseded
         }
       }
     }
@@ -115,8 +148,9 @@ export function WorkspaceShell({
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       analyzeAbortRef.current?.abort();
+      sampleAbortRef.current?.abort();
     };
-  }, []);
+  }, [initialServerConfigured]);
 
   const handleRegionChange = useCallback((nextRegion: RegionCode) => {
     setRegion(nextRegion);
@@ -147,27 +181,17 @@ export function WorkspaceShell({
       const scenario = SAMPLE_SCENARIO_MAP.get(scenarioId);
       if (!scenario) return;
 
+      const seq = ++scenarioSeqRef.current;
+      sampleAbortRef.current?.abort();
+      const controller = new AbortController();
+      sampleAbortRef.current = controller;
+
       setErrorMessage(null);
       setActiveScenarioId(scenario.id);
       setText(scenario.text);
       setLocationText(scenario.locationText);
       setReportLanguage(scenario.defaultReportLanguage);
       setRegion(scenario.defaultRegion);
-
-      const loaders: Promise<MediaAttachmentPayload>[] = [];
-      for (const img of scenario.sampleImages ?? []) {
-        loaders.push(fetchSampleAttachment({ ...img, modality: "image" }));
-      }
-      for (const aud of scenario.sampleAudio ?? []) {
-        loaders.push(fetchSampleAttachment({ ...aud, modality: "audio" }));
-      }
-
-      try {
-        const loadedMedia = await Promise.all(loaders);
-        setAttachments(loadedMedia);
-      } catch {
-        setAttachments([]);
-      }
 
       if (!geminiConfigured) {
         setDossier(
@@ -177,6 +201,25 @@ export function WorkspaceShell({
             scenario.defaultReportLanguage,
           ),
         );
+      }
+
+      const loaders: Promise<MediaAttachmentPayload>[] = [];
+      for (const img of scenario.sampleImages ?? []) {
+        loaders.push(fetchSampleAttachment({ ...img, modality: "image", signal: controller.signal }));
+      }
+      for (const aud of scenario.sampleAudio ?? []) {
+        loaders.push(fetchSampleAttachment({ ...aud, modality: "audio", signal: controller.signal }));
+      }
+
+      try {
+        const loadedMedia = await Promise.all(loaders);
+        if (scenarioSeqRef.current === seq) {
+          setAttachments(loadedMedia);
+        }
+      } catch {
+        if (scenarioSeqRef.current === seq) {
+          setAttachments([]);
+        }
       }
     },
     [geminiConfigured],
@@ -219,6 +262,7 @@ export function WorkspaceShell({
     analyzeAbortRef.current?.abort();
     const controller = new AbortController();
     analyzeAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), CLIENT_REQUEST_TIMEOUT_MS);
 
     setIsAnalyzing(true);
     setStatusAnnouncement("Running multimodal Gemini analysis...");
@@ -242,7 +286,12 @@ export function WorkspaceShell({
 
       const payload = (await response.json()) as AnalyzeResponsePayload & { error?: string };
       if (!response.ok || !payload.report) {
-        setErrorMessage(payload.error ?? "Unable to complete Gemini triage analysis.");
+        setErrorMessage(
+          payload.error ??
+            (uiLocale === "hi"
+              ? "जेमिनी आपात विश्लेषण पूरा नहीं हो सका। कृपया पुनः प्रयास करें।"
+              : "Unable to complete Gemini triage analysis."),
+        );
         setStatusAnnouncement("Analysis failed.");
         return;
       }
@@ -251,13 +300,24 @@ export function WorkspaceShell({
       setStatusAnnouncement(`Triage dossier ready: ${payload.report.incidentTitle}`);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
+        if (analyzeAbortRef.current === controller) {
+          setErrorMessage(
+            uiLocale === "hi"
+              ? "विश्लेषण अनुरोध समय-सीमा से अधिक हो गया। कृपया छोटे मीडिया के साथ पुनः प्रयास करें।"
+              : "Analysis request timed out. Please retry or attach smaller media.",
+          );
+          setStatusAnnouncement("Analysis request timed out.");
+        }
         return;
       }
       setErrorMessage(
-        "Network error while contacting Gemini triage API. Check connectivity and retry.",
+        uiLocale === "hi"
+          ? "जेमिनी सेवा से जुड़ने में नेटवर्क त्रुटि। कनेक्शन जांचें या 112 पर कॉल करें।"
+          : "Network error while contacting Gemini triage API. Check connectivity and retry.",
       );
       setStatusAnnouncement("Analysis failed due to network error.");
     } finally {
+      window.clearTimeout(timeoutId);
       analyzeInFlightRef.current = false;
       if (analyzeAbortRef.current === controller) {
         analyzeAbortRef.current = null;
@@ -278,9 +338,13 @@ export function WorkspaceShell({
   ]);
 
   const handleReset = useCallback(() => {
+    scenarioSeqRef.current += 1;
+    sampleAbortRef.current?.abort();
+    sampleAbortRef.current = null;
     analyzeInFlightRef.current = false;
-    analyzeAbortRef.current?.abort();
+    const prevController = analyzeAbortRef.current;
     analyzeAbortRef.current = null;
+    prevController?.abort();
     setIsAnalyzing(false);
     setActiveScenarioId(null);
     setText("");
@@ -295,12 +359,8 @@ export function WorkspaceShell({
     ({ apiKey, model }: { apiKey: string; model: string }) => {
       setSessionApiKey(apiKey);
       setActiveModel(model);
-      if (apiKey) {
-        window.sessionStorage.setItem(SESSION_KEY_STORAGE, apiKey);
-      } else {
-        window.sessionStorage.removeItem(SESSION_KEY_STORAGE);
-      }
-      window.sessionStorage.setItem(SESSION_MODEL_STORAGE, model);
+      safeWriteSessionStorage(SESSION_KEY_STORAGE, apiKey || null);
+      safeWriteSessionStorage(SESSION_MODEL_STORAGE, model);
     },
     [],
   );
@@ -311,7 +371,7 @@ export function WorkspaceShell({
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[8px] focus:bg-[#1f1b16] focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-white"
       >
-        Skip to main workspace
+        {uiLocale === "hi" ? "मुख्य कार्यक्षेत्र पर जाएँ" : "Skip to main workspace"}
       </a>
 
       <div className="sr-only" role="status" aria-live="polite">
@@ -336,9 +396,7 @@ export function WorkspaceShell({
         >
           <span className="inline-flex items-center gap-2">
             <WifiOff className="h-4 w-4" aria-hidden="true" />
-            <span>
-              You appear offline. Live Gemini triage is unavailable; verified directory tabs and statutory calls (112 / 911) remain accessible.
-            </span>
+            <span>{copy.offlineBanner}</span>
           </span>
         </div>
       )}
@@ -358,7 +416,10 @@ export function WorkspaceShell({
                 setActiveScenarioId(null);
               }}
               locationText={locationText}
-              onLocationChange={setLocationText}
+              onLocationChange={(val) => {
+                setLocationText(val);
+                setActiveScenarioId(null);
+              }}
               reportLanguage={reportLanguage}
               onReportLanguageChange={setReportLanguage}
               attachments={attachments}
@@ -401,6 +462,7 @@ export function WorkspaceShell({
         serverKeyConfigured={serverConfigured}
         selectedModel={activeModel}
         onSaveSettings={handleSaveSettings}
+        uiLocale={uiLocale}
       />
     </div>
   );

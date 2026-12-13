@@ -45,7 +45,7 @@ export function DossierShareTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span id="dispatch-lang-label" className="text-[13px] font-medium text-[var(--text-secondary)]">
-            Dispatch language:
+            {copy.dispatchLanguageLabel}:
           </span>
           <div
             role="group"
